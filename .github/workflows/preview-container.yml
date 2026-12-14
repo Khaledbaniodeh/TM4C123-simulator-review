@@ -12,34 +12,111 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: preview-container-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   docker-preview:
+    name: Preview container parity (GCC, Renode, gateway, browser)
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 50
+    env:
+      IMAGE: tm4c123-private-preview
+      CONTAINER: tm4c123-private-preview
+      # CI-only values; the container is bound to the runner's loopback.
+      TM4C_PREVIEW_PASSWORD: ci-only-simulation-test-passphrase
+      TM4C_PREVIEW_URL: http://127.0.0.1:8787
+      TM4C_PREVIEW_PUBLIC_DOMAIN: tm4c-preview.example.test
+      TM4C_PREVIEW_SSE_HEARTBEAT_MS: "2000"
     steps:
       - uses: actions/checkout@v4
+
       - name: Build container with pinned GCC and Renode
-        run: docker build -f deploy/Dockerfile.preview -t tm4c123-private-preview .
-      - name: Start local private preview (never public)
+        run: docker build -f deploy/Dockerfile.preview -t "$IMAGE" .
+
+      - name: Image size
         run: |
-          docker run --rm -d --name tm4c123-private-preview \
+          bytes=$(docker image inspect -f '{{.Size}}' "$IMAGE")
+          echo "Image size: $((bytes / 1048576)) MiB" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Node test suite inside the image (its GCC, Renode and Node)
+        run: |
+          # publish-screenshots.test.js tests the CI screenshot publisher and needs git,
+          # which the runtime image deliberately does not contain.
+          docker run --rm --entrypoint sh "$IMAGE" -c \
+            'node --test --test-concurrency=1 --test-reporter=spec $(ls tests/*.test.js | grep -v publish-screenshots)' \
+            | tee node-tests-in-image.log
+          echo "Node tests inside the image: $(grep -E '^ℹ (tests|pass|fail) ' node-tests-in-image.log | tr '\n' ' ')" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Start the preview with Railway-like limits (1 GB RAM, no swap, 2 vCPU, injected PORT)
+        run: |
+          docker run -d --name "$CONTAINER" --memory=1g --memory-swap=1g --cpus=2 \
             -p 127.0.0.1:8787:8787 \
-            -e PORT=8787 -e TM4C_PREVIEW_PASSWORD='ci-only-simulation-test-passphrase' \
-            tm4c123-private-preview
-      - name: Run real HTTP compile and Renode test
-        env:
-          TM4C_PREVIEW_PASSWORD: ci-only-simulation-test-passphrase
-          TM4C_PREVIEW_URL: http://127.0.0.1:8787
-        run: |
-          for n in $(seq 1 30); do
-            if curl --silent --fail http://127.0.0.1:8787/preview-health; then
-              break
-            fi
-            sleep 2
+            -e PORT=8787 -e TM4C_PREVIEW_PASSWORD -e TM4C_PREVIEW_SSE_HEARTBEAT_MS \
+            -e RAILWAY_PUBLIC_DOMAIN="$TM4C_PREVIEW_PUBLIC_DOMAIN" \
+            "$IMAGE"
+          for n in $(seq 1 60); do
+            if curl --silent --fail http://127.0.0.1:8787/preview-health; then echo; break; fi
+            sleep 1
           done
-          node deploy/smoke-preview.mjs
-      - name: Show container logs and clean up
+          echo "Idle memory after start: $(( $(docker exec "$CONTAINER" cat /sys/fs/cgroup/memory.current) / 1048576 )) MiB" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Gateway, GCC, Renode, GPIO, SSE and restart checks
+        run: node deploy/smoke-preview.mjs | tee smoke.log
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install Playwright Chromium on the runner (the browser stays outside the container)
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Unchanged browser end-to-end suite through the password gateway
+        run: npx playwright test -c deploy/playwright.preview.config.js
+
+      - name: Processes, memory and clean shutdown
         if: always()
         run: |
-          docker logs tm4c123-private-preview || true
-          docker rm -f tm4c123-private-preview || true
+          docker top "$CONTAINER" -eo pid,ppid,stat,rss,etime,args | tee processes.txt
+          zombies=$(awk 'NR > 1 && $3 ~ /^Z/' processes.txt | wc -l)
+          renode=$(grep -c -- '--disable-gui' processes.txt || true)
+          peak=$(( $(docker exec "$CONTAINER" cat /sys/fs/cgroup/memory.peak) / 1048576 ))
+          now=$(( $(docker exec "$CONTAINER" cat /sys/fs/cgroup/memory.current) / 1048576 ))
+          oom=$(docker inspect -f '{{.State.OOMKilled}}' "$CONTAINER")
+          start=$(date +%s%N)
+          docker stop -t 15 "$CONTAINER" > /dev/null
+          stop_ms=$(( ($(date +%s%N) - start) / 1000000 ))
+          code=$(docker inspect -f '{{.State.ExitCode}}' "$CONTAINER")
+          {
+            echo "Memory: peak $peak MiB over the whole run (limit 1024 MiB), $now MiB at the end; OOM-killed: $oom"
+            echo "Processes at the end: zombies $zombies, Renode $renode"
+            echo "docker stop (SIGTERM): exited with code $code after $stop_ms ms"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$oom" = false
+          test "$zombies" -eq 0
+          test "$code" -eq 0
+
+      - name: Container logs and clean up
+        if: always()
+        run: |
+          docker logs "$CONTAINER" 2>&1 | tail -n 200 || true
+          docker rm -f "$CONTAINER" || true
+
+      - name: Upload preview browser results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: preview-playwright-results
+          path: |
+            test-results/preview/
+            node-tests-in-image.log
+            smoke.log
+            processes.txt
+          retention-days: 14
+          if-no-files-found: ignore
