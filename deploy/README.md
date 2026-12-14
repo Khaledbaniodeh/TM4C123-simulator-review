@@ -3,16 +3,153 @@
 This packages the **existing, unmodified** TM4C123 Simulator and its pinned
 ARM GCC 15.2.1 / Renode 1.17.0 toolchains in a Docker image. The original
 orchestrator still listens only on `127.0.0.1:5123` **inside** the container.
-A small password-protected HTTP gateway streams the same pages, API requests,
-and SSE events to the browser.
+A small password-protected HTTP gateway (`deploy/preview-proxy.mjs`) streams
+the same pages, API requests and server-sent events (SSE) to the browser.
 
-The preview remains **single-user**: a second visitor can stop the first
-visitor's run. This is **not** an anonymous/public code-execution service.
-Do not publish the preview password, give it to untrusted users, or treat
-the outer Docker container as a per-request sandbox. It does not replace the
-isolated worker architecture in `docs/DEPLOYMENT_SECURITY.md`.
+The preview remains **single-user**: there is one simulation at a time, and a
+second visitor's Run ends the first visitor's run. This is **not** an
+anonymous/public code-execution service. Do not publish the preview
+password, give it to untrusted users, or treat the outer Docker container as
+a per-request sandbox. It does not replace the isolated worker architecture
+in `docs/DEPLOYMENT_SECURITY.md`.
 
-## Test locally with Docker (Linux x86-64 recommended)
+## What the gateway adds, and nothing else
+
+| Behaviour | Why |
+| --- | --- |
+| HTTP Basic login, username `preview`, password from `TM4C_PREVIEW_PASSWORD` (at least 20 characters) | Only trusted testers can reach the page, the API and the event stream. `/preview-health` is open and only answers `ok`. |
+| Rejects requests whose `Origin` is another site (403) | A page on another site cannot use a tester's cached login. `https://$RAILWAY_PUBLIC_DOMAIN` is accepted even if Railway's edge hands the container a different `Host`. |
+| Rewrites `Host`/`Origin` to `127.0.0.1:5123` towards the backend | The orchestrator's own local-only checks stay unchanged. |
+| An SSE comment (`: keep-alive`) every `TM4C_PREVIEW_SSE_HEARTBEAT_MS` (default 20 000 ms), only between whole messages | Railway closes HTTP streams after 5 minutes without data, and the frontend treats a closed stream as a lost simulation. Browsers ignore SSE comments. |
+| `Cache-Control: no-store, no-transform` and `X-Accel-Buffering: no` on event streams | Intermediaries must neither compress nor buffer the stream. |
+| Does not pass the password to the simulator, GCC or Renode processes | They never need it. |
+
+## What CI proves (`.github/workflows/preview-container.yml`)
+
+Every push to `feat/hosted-preview-container` builds the image on a GitHub
+runner and, with the container bound to the runner's loopback only:
+
+1. runs the repository's Node test suite **inside the image** (its GCC,
+   Renode and Node), except `tests/publish-screenshots.test.js`, which tests
+   the CI screenshot publisher and needs `git`;
+2. starts the container with Railway Trial-like limits: 1 GB RAM without
+   swap, 2 vCPU, an injected `PORT` and a `RAILWAY_PUBLIC_DOMAIN`;
+3. runs `deploy/smoke-preview.mjs` from outside the container: login and
+   origin rules (including a rewritten `Host`), every `apps/web` file served
+   byte-identical to the checkout, every example compiled by the real GCC,
+   a compile error returned as a diagnostic, Renode driving PF1 through the
+   proxied SSE stream (blink, pause, run, reset, stop), SW1 input, a new Run
+   replacing the old one, five restart cycles, and heartbeats on an idle
+   stream;
+4. runs the **unchanged** browser suite (`e2e/`) in Chromium through the
+   password gateway (`deploy/playwright.preview.config.js`), with a 2 s
+   heartbeat so every stream carries comments;
+5. records image size, idle and peak memory, leftover processes and zombies,
+   and checks that `docker stop` (SIGTERM) exits cleanly.
+
+The full `CI` workflow (Node and browser suites on the runner itself) also
+runs on every push to this branch.
+
+Measured on commit 32da467 ([run 49395417757](https://github.com/Khaledbaniodeh/TM4C123-simulator/actions/runs/49395417757)):
+
+| Measurement | Result |
+| --- | --- |
+| Image size | 1556 MiB (Railway Trial limit: 4 GB) |
+| Node suite inside the image | 178 of 178 passed |
+| Gateway, GCC, Renode and SSE checks | 15 of 15 passed; each example compiles in 21-42 ms; first PF1 HIGH about 5.2 s after Run (Renode start-up) |
+| Browser suite through the gateway, 1 GB / 2 vCPU | 141 of 141 passed in 6.8 min |
+| Memory | 29 MiB idle after start; peak 759 MiB over the whole run (cgroup peak, includes file cache); never OOM-killed |
+| After the run | no zombie processes, no Renode left running; `docker stop` exited with code 0 in 130 ms |
+
+## Deploy a private preview on Railway (only after the owner approves)
+
+Nothing in this branch creates a Railway project, a domain or any paid
+resource. These are the manual steps for the owner.
+
+**Plan and cost.** Railway's Trial gives a one-time $5 credit for 30 days,
+with 1 GB RAM, shared vCPU and a 4 GB image limit; Hobby is $5/month
+including $5 of usage. Check [Railway's plans page](https://docs.railway.com/pricing/plans)
+before choosing. The CI measurements above fit the Trial (1556 MiB image,
+759 MiB peak memory under a 1 GB limit), with about a quarter of the memory
+to spare; the idle container uses about 30-50 MiB.
+
+1. **Create the project.** In Railway: *New Project* → *Deploy from GitHub
+   repo*. When the Railway GitHub App asks for access, choose *Only select
+   repositories* → `TM4C123-simulator`. Railway may immediately start a
+   first deployment from the default branch (`main`). Services get no public
+   domain automatically, so it is not reachable; cancel it under
+   *Deployments* and apply the settings below before deploying.
+2. **Deploy the preview branch, not `main`.** Service → *Settings* →
+   *Source*: branch `feat/hosted-preview-container`. Turn on **Wait for CI**,
+   so a commit deploys only after its GitHub Actions workflows (the full
+   `CI` and this preview parity job) have passed.
+3. **Variables** (Service → *Variables*):
+
+   | Name | Value |
+   | --- | --- |
+   | `RAILWAY_DOCKERFILE_PATH` | `deploy/Dockerfile.preview` |
+   | `PORT` | `8080` |
+   | `TM4C_PREVIEW_PASSWORD` | a new random secret, 20+ characters (see below), never committed |
+
+   Generate the password on your own PC, for example in PowerShell:
+
+   ```powershell
+   $b = New-Object byte[] 24; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); -join ($b | ForEach-Object { $_.ToString('x2') })
+   ```
+
+   Do not set `TM4C_PREVIEW_SSE_HEARTBEAT_MS` (the 20 s default is meant for
+   Railway). Railway provides `RAILWAY_PUBLIC_DOMAIN` itself.
+4. **Deploy settings** (Service → *Settings* → *Deploy*):
+   *Healthcheck Path* `/preview-health`; *Restart Policy* `On Failure`;
+   keep **one** replica in **one** region (the simulator keeps its single
+   session in memory). Leave *Serverless* (app sleeping) off for the first
+   test; it can save cost later.
+5. **Domain.** *Settings* → *Networking* → *Generate Domain*, target port
+   **8080** (the container also listens on 127.0.0.1:5123 internally; never
+   choose that one).
+6. **Deploy** (*Deploy Latest Commit*). The build log should show the image
+   built from `deploy/Dockerfile.preview`, `[verify] sha256 …` and `[ok]` for
+   arm-none-eabi-gcc 15.2.1-1.1 and Renode 1.17.0; the deploy log should show
+   `TM4C123 private Docker preview listening on port 8080` and the healthcheck
+   passing.
+7. **Open** `https://<name>.up.railway.app/`. The browser asks for a login:
+   user `preview`, the password from step 3. Share the URL and password only
+   privately with trusted testers. To revoke access, change the password
+   variable (Railway redeploys). To stop all cost, delete the service.
+
+### Acceptance checks on the real Railway URL
+
+These need the real deployment; CI cannot prove them:
+
+- [ ] Login prompt appears; a wrong password is refused.
+- [ ] Example A (PF1 red LED) runs: the LED lights and the status shows Running.
+- [ ] Example C blinks; Pause, Run, Reset and Stop behave as locally.
+- [ ] SW1 (example D), an external LED and button (F), the LCD (L) and the
+      potentiometer ADC (M) work.
+- [ ] A run left **paused for 6+ minutes** still responds afterwards (heartbeat
+      versus Railway's 5-minute idle limit).
+- [ ] A run of about 10 minutes stays connected (Railway's 15-minute cap is
+      below).
+- [ ] Railway's *Metrics* tab: memory stays well under the plan limit while
+      compiling and running.
+- [ ] A redeploy (push a commit) returns the service after the healthcheck.
+
+## Known limits
+
+- **15 minutes per Run.** Railway closes any HTTP request after 15 minutes,
+  even with data flowing, so one continuous Run longer than that ends with
+  "Lost the event stream from the simulator."; press Run again. Removing this
+  limit needs a reconnecting event stream in the frontend, which is out of
+  scope for this preview branch.
+- **One user at a time.** A second tester's Run stops the first tester's run.
+- **Speed** is the same as locally on similar CPU (polling loops run slower
+  than real time; see `docs/PERFORMANCE.md`), but Railway's shared vCPU may be
+  slower than a laptop.
+- **No isolation per user.** GCC and Renode run as the container's
+  unprivileged `node` user with the simulator's own time and size limits.
+  Only trusted testers may have the password.
+
+## Run the container yourself (Linux x86-64, optional)
 
 ```bash
 docker build -f deploy/Dockerfile.preview -t tm4c123-private-preview .
@@ -21,44 +158,15 @@ docker run --rm -p 127.0.0.1:8787:8787 \
   tm4c123-private-preview
 ```
 
-Visit `http://127.0.0.1:8787/`, enter username `preview` and the password.
-For a scripted end-to-end check, run `TM4C_PREVIEW_PASSWORD=... node deploy/smoke-preview.mjs`
-from the host, in another shell. This compiles example A with **real** GCC,
-runs **real** Renode, and verifies the PF1 HIGH event over the proxied SSE.
+Open `http://127.0.0.1:8787/` and log in as `preview`. In another shell,
+`TM4C_PREVIEW_PASSWORD=... node deploy/smoke-preview.mjs` runs the gateway,
+GCC, Renode and SSE checks, and
+`TM4C_PREVIEW_PASSWORD=... npx playwright test -c deploy/playwright.preview.config.js`
+runs the browser suite against the container. Docker builds download and
+checksum-verify the pinned GCC and Renode releases.
 
-Docker builds require outbound access to download and checksum-verify
-the pinned GCC and Renode releases. They may be relatively large. No
-changes to the original local `npm start` workflow are required.
+### Scope
 
-## Railway feasibility (DO NOT deploy until reviewed)
-
-Railway can build a Dockerfile. For an eventual **private** trial, its service
-would need the Dockerfile path `deploy/Dockerfile.preview`, an HTTPS domain,
-the runtime variable `TM4C_PREVIEW_PASSWORD` (a long random secret, not
-committed to Git), and Railway's injected `PORT`. Healthcheck:
-`/preview-health`. `PORT` must differ from internal 5123.
-
-**Do not make this publicly accessible to arbitrary visitors.** The shared
-process still has one global active simulation, and compilation/execution
-lack isolation, per-user identity, quotas, and abuse protection. A password
-is a gate for a trusted demo, not a production security boundary.
-
-No Railway project, paid resource, domain, or public endpoint is created by
-this branch or its CI. The CI uses Docker only on the GitHub Actions runner
-and binds the container to runner loopback.
-
-### Acceptance before any external trial
-
-- The GitHub Actions Docker job passes the real firmware + SSE smoke.
-- The existing full CI remains green (no changes to core simulator).
-- An actual Railway deployment build, start, streaming, and limits are
-  checked separately after explicit approval and an account connection.
-- Only trusted participants receive the preview password.
-- The owner approves any hosting costs and external exposure.
-
-### Scope and limitations
-
-No changes to `apps/web`, peripherals, build flags, startup code, the
-orchestrator, Renode, examples or the standard README. This preview is
-not the final multi-user public deployment solution. It is an isolated
-experiment for verifying that the same simulator can run behind a URL.
+No changes to `apps/`, peripherals, build flags, startup code, the
+orchestrator, Renode, examples, tests or the standard README. This preview
+is not the final multi-user public deployment.

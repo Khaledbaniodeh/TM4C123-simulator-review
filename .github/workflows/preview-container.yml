@@ -115,6 +115,7 @@ jobs:
           name: preview-playwright-results
           path: |
             test-results/preview/
+            test-results/*.png
             node-tests-in-image.log
             smoke.log
             processes.txt
