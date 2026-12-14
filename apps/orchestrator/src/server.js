@@ -548,7 +548,20 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     console.log(`Removed ${swept} stale build/session director${swept === 1 ? "y" : "ies"} from earlier runs.`);
   }
   const server = createServer({ port });
+  // Only start-up errors are explained here; later server errors behave as before.
+  const listenFailed = (error) => {
+    if (error.code === "EADDRINUSE") {
+      console.error(`Port ${port} on ${HOST} is already in use, perhaps by a simulator that is still running `
+        + `(open http://${HOST}:${port}/ to check, or press Ctrl+C in its terminal).`);
+      console.error("To use another port: `$env:PORT = 5200; npm start` in PowerShell, or `PORT=5200 npm start` in bash.");
+    } else {
+      console.error(`Could not listen on ${HOST}:${port}: ${error.message}`);
+    }
+    process.exit(1);
+  };
+  server.once("error", listenFailed);
   server.listen(port, HOST, () => {
+    server.off("error", listenFailed);
     console.log(`TM4C123 Simulator running at http://${HOST}:${port}/ (local trusted mode)`);
   });
   const exit = async () => {

@@ -39,7 +39,7 @@ through the GPIO model.</sub>
   LCD1602 connect to the LaunchPad's 40 header pins. The firmware drives the outputs through
   the GPIO model, and buttons and the potentiometer become real inputs to the GPIO and ADC
   models.
-- **It is tested on every pull request and every push to `main`.** The current baseline is **174 Node tests and
+- **It is tested on every pull request and every push to `main`.** The current baseline is **182 Node tests and
   141 Playwright browser tests**, all against the real toolchain and Renode
   ([latest `main` run](https://github.com/Khaledbaniodeh/TM4C123-simulator/actions/workflows/ci.yml?query=branch%3Amain)).
 - **It runs locally.** A small Node.js server on `127.0.0.1` serves the workspace to your
@@ -71,55 +71,102 @@ works only when signed in to GitHub).
 
 ## Quick start
 
+The first setup downloads the pinned GCC and Renode toolchains into the project's own
+`.tools/` folder and verifies each archive's SHA-256. Nothing is installed system-wide, and
+no administrator rights are needed. If a step fails, see [Troubleshooting](#troubleshooting).
+
 | Requirement | Details |
 |---|---|
 | Operating system | Windows 10/11 x64 or Linux x64. Toolchains are pinned for these two only; macOS is not supported. |
-| Node.js | 20.11 or newer |
-| Git | Any recent version |
-| Disk space | About 2 GB free. The installed toolchains take 1.7 GB on Windows and 1.3 GB on Linux; download archives are deleted after extraction. |
-| Download | First setup fetches about 440 MB (Windows) or 370 MB (Linux) from the GCC and Renode GitHub releases. |
-| Rights | No administrator rights; nothing is installed system-wide. |
-| Browser | A current Chrome or Edge (the browser tests run on Chromium) |
+| Node.js | 20.11 or newer (`node --version`). Tested with 20.11.0, 22, 24 and 26. |
+| Git | Any recent version, or [download the ZIP](#without-git) instead |
+| Disk space | 2 GB free on Windows, 1.5 GB on Linux. Setup needs room for one archive while it extracts; afterwards the folder takes about 1.8 GB on Windows and 1.3 GB on Linux. |
+| Download | About 15 MB for the clone, then about 440 MB (Windows) or 370 MB (Linux) of toolchains from the GCC and Renode GitHub releases |
+| Rights | A standard user account; no administrator rights |
+| Browser | A current Chrome or Edge |
 
 **Windows (PowerShell)**
 
 ```powershell
-git clone https://github.com/Khaledbaniodeh/TM4C123-simulator.git
+git clone --single-branch https://github.com/Khaledbaniodeh/TM4C123-simulator.git
 cd TM4C123-simulator
-npm run setup:tools   # pinned GCC + Renode into .tools\, each archive SHA-256 verified
-npm ci
-npm start
+npm.cmd run setup:tools
+npm.cmd ci
+npm.cmd start
 ```
 
-If PowerShell reports that `npm.ps1` cannot be loaded because running scripts is disabled,
-type `npm.cmd` instead of `npm` (for example `npm.cmd start`). Extraction uses the `tar.exe`
-built into Windows.
+Type `npm.cmd`, not `npm`: Windows' default PowerShell policy stops `npm` with
+"npm.ps1 cannot be loaded because running scripts is disabled", while `npm.cmd` always works.
+Extraction uses the `tar.exe` built into Windows.
 
 **Linux (bash)**
 
 ```bash
-git clone https://github.com/Khaledbaniodeh/TM4C123-simulator.git
+git clone --single-branch https://github.com/Khaledbaniodeh/TM4C123-simulator.git
 cd TM4C123-simulator
-npm run setup:tools   # pinned GCC + Renode into .tools/, each archive SHA-256 verified
+npm run setup:tools
 npm ci
 npm start
 ```
 
-Then open **<http://127.0.0.1:5123/>**. The terminal shows
-`TM4C123 Simulator running at http://127.0.0.1:5123/ (local trusted mode)`.
+`--single-branch` downloads only `main` (about 15 MB). Without it, Git also fetches every
+other branch, including about 1.6 GB of CI screenshots.
 
-- **Another port:** set `PORT` first: `$env:PORT = 5200; npm start` in PowerShell, or
-  `PORT=5200 npm start` in bash.
-- **Stop:** press **Ctrl+C** in the terminal. The server stops the running simulation, shuts
-  Renode down and exits.
-- **Check or remove the toolchains:** `npm run check:tools` reports what is installed.
-  The toolchains live only in the gitignored `.tools/` folder ([`tools.lock.json`](tools.lock.json)
-  pins the versions and checksums); delete it, or the whole folder, to uninstall.
+| Step | What it does | What you see |
+|---|---|---|
+| `setup:tools` (once) | Downloads GCC 15.2.1 and Renode 1.17.0 into `.tools/`, checks each archive's SHA-256, extracts it and deletes the archive. Under a minute on a fast connection. | `[fetch]`, `[verify]  sha256 …`, `[extract]` and `[ok]` for each toolchain |
+| `ci` (once) | Installs the test tooling (Playwright) into `node_modules/`. The simulator itself has no npm dependencies. | `added 3 packages` |
+| `start` | Starts the local server, on `127.0.0.1` only | `TM4C123 Simulator running at http://127.0.0.1:5123/ (local trusted mode)` |
 
-These exact commands were run on fresh Windows Server 2022 (Windows PowerShell 5.1) and
-Ubuntu 24.04 machines with Node 20. On both, the page loaded, example A ran and drove PF1
-HIGH, and Ctrl+C shut Renode down
-([Quick Start check, 2026-10-30](https://github.com/Khaledbaniodeh/TM4C123-simulator/actions/runs/41027330602)).
+Then open **<http://127.0.0.1:5123/>** in Chrome or Edge and follow
+[Try it in 5 minutes](#try-it-in-5-minutes). The first **Run** compiles `main.c` and starts
+Renode, which takes a few seconds.
+
+On Windows, type `npm.cmd` wherever this README says `npm`.
+
+- **Stop:** press **Ctrl+C** in the terminal. The server stops the simulation, shuts Renode
+  down and exits. With `npm.cmd`, Windows then asks `Terminate batch job (Y/N)?`. The
+  simulator has already stopped, so answer `Y`.
+- **Start again later:** open a terminal in the project folder and run `npm start`. Setup
+  and `npm ci` are needed only once.
+- **Another port:** `$env:PORT = 5200; npm.cmd start` in PowerShell, or `PORT=5200 npm start`
+  in bash.
+- **Check, repair or remove the toolchains:** `npm run check:tools` reports what is
+  installed. `npm run setup:tools` installs anything missing or damaged and leaves the rest
+  alone. The toolchains live only in the gitignored `.tools/` folder
+  ([`tools.lock.json`](tools.lock.json) pins the versions and checksums); delete it, or the
+  whole project folder, to uninstall.
+- <a id="without-git"></a>**Without Git:** on the repository page choose **Code → Download
+  ZIP**, extract it, open a terminal in the extracted `TM4C123-simulator-main` folder and
+  continue with `npm run setup:tools`.
+
+These steps were run on fresh GitHub-hosted machines on 2026-12-14: Windows Server 2022 and
+2025 with Windows PowerShell 5.1, and Ubuntu 22.04 and 24.04, with Node.js 20.11.0, 22, 24
+and 26, Chrome and Edge. Each machine installed everything, compiled and ran examples A and
+F in Renode from the browser, stopped and ran again, shut down with Ctrl+C and started a
+second time. The same audit also covered a standard Windows account, a user name with a
+space, the default Restricted policy, the ZIP download, interrupted and damaged downloads,
+and, on Linux, a full disk and no network
+([first-run audit](https://github.com/Khaledbaniodeh/TM4C123-simulator/actions/runs/49369421899)). Desktop Windows 10/11 was not available there; Windows
+Server 2022 and 2025 share their Windows PowerShell 5.1 and built-in `tar.exe`.
+
+### Troubleshooting
+
+| What you see | Cause | What to do |
+|---|---|---|
+| `npm.ps1 cannot be loaded because running scripts is disabled on this system` | PowerShell's default policy blocks npm's PowerShell wrapper | Type `npm.cmd` instead of `npm`. No policy change is needed. |
+| `'git' is not recognized…` or `git: command not found` | Git is not installed | Install Git, or [download the ZIP](#without-git) |
+| `'npm' is not recognized…` or `npm: command not found` | Node.js is not installed, or the terminal was opened before it was | Install the Node.js LTS from nodejs.org, then open a new terminal |
+| `SyntaxError: Unexpected token '?'` or `fetch is not defined` | Node.js is too old. Ubuntu 22.04's `apt install nodejs` gives version 12. | `node --version` must show 20.11 or newer: install the LTS from nodejs.org |
+| `npm error enoent Could not read package.json` | The terminal is not in the project folder | `cd TM4C123-simulator` first |
+| `[error]   Could not download … (ENOTFOUND)`, or `EAI_AGAIN`, `ECONNREFUSED` | No connection to github.com: offline, or blocked by a proxy or firewall | Fix the connection and run `npm run setup:tools` again; finished toolchains are kept |
+| `[error]   The download of … is damaged or incomplete, so it was deleted` | The transfer was cut short or altered | Run `npm run setup:tools` again |
+| `[error]   Not enough free disk space`, or tar's `No space left on device` | The disk filled up during setup | Free space (see the requirements above) and run `npm run setup:tools` again. An archive that was already verified is kept and not downloaded twice. |
+| Setup was interrupted: window closed, Ctrl+C, power loss | Setup stopped part-way | Run `npm run setup:tools` again. An unfinished toolchain is redone; finished ones are kept. |
+| `[damaged] …: its executable is missing`, or Build/Run says `Could not start arm-none-eabi-gcc` or `Could not start Renode` | A toolchain file was deleted, or quarantined by antivirus software | Run `npm run setup:tools`: it reinstalls that toolchain. If the file disappears again, check your antivirus quarantine. |
+| `Port 5123 on 127.0.0.1 is already in use` | The simulator is already running in another terminal, or another program uses the port | Open <http://127.0.0.1:5123/>, stop the other one with Ctrl+C, or use another port |
+| `Terminate batch job (Y/N)?` after Ctrl+C | `npm.cmd` runs through the Windows command interpreter | The simulator has already stopped; answer `Y` |
+| `… has no pinned build for darwin-arm64` (or `darwin-x64`) | macOS | Not supported; use Windows or Linux |
 
 ## Try it in 5 minutes
 
@@ -314,12 +361,16 @@ npx playwright install chromium   # once, for the browser tests
 npm run test:e2e                  # Playwright: the real UI against the real toolchain and Renode
 ```
 
-- **CI baseline.** [`ci.yml`](.github/workflows/ci.yml) runs **174 Node tests and 141
+- **CI baseline.** [`ci.yml`](.github/workflows/ci.yml) runs **182 Node tests and 141
   Playwright browser tests** with the pinned toolchains on every push to `main` and every
   pull request. The browser tests compile and execute real firmware wherever they need to.
 - **Screenshots.** Browser screenshots from each run are published to the
   [`ci-artifacts`](https://github.com/Khaledbaniodeh/TM4C123-simulator/tree/ci-artifacts)
   branch.
+- **First run.** [`tests/first-run.test.js`](tests/first-run.test.js) covers what new users
+  hit first: firmware running from a folder whose path has spaces, a missing or damaged
+  toolchain, a busy port, and failed or damaged downloads. The fresh-install audit behind
+  [Quick start](#quick-start) is linked there.
 - **Hardware reference.** [`hardware-reference.yml`](.github/workflows/hardware-reference.yml)
   re-checks the board model against TI's documents.
 - **Performance.** [`perf-probe.yml`](.github/workflows/perf-probe.yml) measures simulation

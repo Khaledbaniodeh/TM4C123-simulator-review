@@ -33,11 +33,8 @@ export function armTool(tool) {
   return `arm-none-eabi-${tool}${exe}`;
 }
 
-/** Absolute path of the Renode launcher, or "renode" to use PATH. */
-export function renodeBinary() {
-  if (process.env.TM4C_RENODE) {
-    return process.env.TM4C_RENODE;
-  }
+/** The Renode launcher inside .tools/, or null when it is not there. */
+function installedRenode() {
   const root = installDir("renode");
   if (existsSync(root)) {
     // The portable archives unpack into a single versioned folder whose
@@ -52,5 +49,26 @@ export function renodeBinary() {
       }
     }
   }
-  return "renode";
+  return null;
+}
+
+/** Absolute path of the Renode launcher, or "renode" to use PATH. */
+export function renodeBinary() {
+  if (process.env.TM4C_RENODE) {
+    return process.env.TM4C_RENODE;
+  }
+  return installedRenode() ?? "renode";
+}
+
+/**
+ * The main executable of an installed toolchain in .tools/ (GCC driver, Renode launcher), or
+ * null when it is missing, for example deleted or quarantined by antivirus software.
+ */
+export function installedExecutable(name) {
+  if (name === "renode") {
+    return installedRenode();
+  }
+  const spec = lock[name]?.platforms[platformKey];
+  const candidate = spec?.bin ? path.join(installDir(name), spec.bin, `${name}${exe}`) : null;
+  return candidate && existsSync(candidate) ? candidate : null;
 }

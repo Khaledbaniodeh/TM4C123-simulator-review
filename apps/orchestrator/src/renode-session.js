@@ -61,12 +61,19 @@ const ERROR_PATTERNS = [
   /No such command/i,
 ];
 
-function monitorPath(file) {
+/**
+ * A file argument for a Renode Monitor command. The Monitor reads `@path` up to the first
+ * whitespace or `;`, and accepts spaces written as `\ ` (Renode's PathToken), so projects and
+ * temporary folders under a user name like "Jane Doe" work. Tabs, line breaks and `;` cannot
+ * be written at all.
+ */
+export function monitorPath(file) {
   const normalized = path.resolve(file).split(path.sep).join("/");
-  if (/\s/.test(normalized)) {
-    throw new Error(`Renode Monitor paths must not contain whitespace: ${normalized}`);
+  if (/[^\S ]|;/.test(normalized)) {
+    throw new Error(`Renode cannot open a path that contains a tab, a line break or ";": ${normalized}. `
+      + "Move the project, or the temporary folder, to a path without them.");
   }
-  return `@${normalized}`;
+  return `@${normalized.replaceAll(" ", "\\ ")}`;
 }
 
 /** Incrementally reads complete lines appended to a file. */
@@ -116,7 +123,8 @@ export class RenodeSession extends EventEmitter {
       await session.#launch(elfPath, mips);
     } catch (error) {
       await session.close();
-      throw error;
+      // When Renode itself failed (not found, exited), that is the cause worth reporting.
+      throw session.#failure ?? error;
     }
     return session;
   }
@@ -130,6 +138,9 @@ export class RenodeSession extends EventEmitter {
   #events = null;
   #log = null;
   #closed = false;
+  #closing = false;
+  /** Why Renode ended unexpectedly; reported instead of "Renode session is closed". */
+  #failure = null;
   #wallTimer = null;
   #runVirtualNs = 0n;
   #reportedFault = null;
@@ -153,7 +164,8 @@ export class RenodeSession extends EventEmitter {
     await writeFile(eventsPath, "");
     await writeFile(logPath, "");
 
-    this.#process = spawn(renodeBinary(), ["--console", "--disable-gui", "--plain", "--hide-log"], {
+    const binary = renodeBinary();
+    this.#process = spawn(binary, ["--console", "--disable-gui", "--plain", "--hide-log"], {
       cwd: this.#workDir,
       env: { ...process.env, TM4C_EVENT_LOG: eventsPath },
       shell: false,
@@ -163,7 +175,9 @@ export class RenodeSession extends EventEmitter {
     this.#process.stdout.setEncoding("utf8").on("data", (chunk) => this.#onStdout(chunk));
     this.#process.stderr.setEncoding("utf8").on("data", (chunk) => this.emit("stderr", chunk));
     this.#process.stdin.on("error", () => {});
-    this.#process.on("error", (error) => this.#fail(error));
+    this.#process.on("error", (error) => this.#fail(error.code === "ENOENT" || error.code === "EACCES"
+      ? new Error(`Could not start Renode (${error.code}): ${binary}. Run \`npm run setup:tools\` to install or repair it.`)
+      : error));
     this.#process.on("exit", (code, signal) => {
       this.#fail(new Error(`Renode exited (code ${code}, signal ${signal})`));
       this.emit("exit", { code, signal });
@@ -217,6 +231,9 @@ export class RenodeSession extends EventEmitter {
   }
 
   #fail(error) {
+    if (!this.#closed && !this.#closing) {
+      this.#failure ??= error;
+    }
     if (this.#pending) {
       const { reject, timer } = this.#pending;
       this.#pending = null;
@@ -240,7 +257,7 @@ export class RenodeSession extends EventEmitter {
     }
     const execute = async () => {
       if (this.#closed) {
-        throw new Error("Renode session is closed");
+        throw this.#failure ?? new Error("Renode session is closed");
       }
       const marker = `__tm4c_done_${++this.#markerCounter}__`;
       const lines = await new Promise((resolve, reject) => {
@@ -441,6 +458,7 @@ export class RenodeSession extends EventEmitter {
     if (this.#closed) {
       return;
     }
+    this.#closing = true;
     try {
       if (this.#process && this.#process.exitCode === null) {
         this.#process.stdin.write("quit\n");
