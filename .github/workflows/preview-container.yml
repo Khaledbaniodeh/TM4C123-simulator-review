@@ -1,0 +1,45 @@
+name: Private Docker preview smoke
+
+on:
+  pull_request:
+    paths:
+      - "deploy/**"
+      - ".dockerignore"
+      - ".github/workflows/preview-container.yml"
+  push:
+    branches: ["feat/hosted-preview-container"]
+
+permissions:
+  contents: read
+
+jobs:
+  docker-preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build container with pinned GCC and Renode
+        run: docker build -f deploy/Dockerfile.preview -t tm4c123-private-preview .
+      - name: Start local private preview (never public)
+        run: |
+          docker run --rm -d --name tm4c123-private-preview \
+            -p 127.0.0.1:8787:8787 \
+            -e PORT=8787 -e TM4C_PREVIEW_PASSWORD='ci-only-simulation-test-passphrase' \
+            tm4c123-private-preview
+      - name: Run real HTTP compile and Renode test
+        env:
+          TM4C_PREVIEW_PASSWORD: ci-only-simulation-test-passphrase
+          TM4C_PREVIEW_URL: http://127.0.0.1:8787
+        run: |
+          for n in $(seq 1 30); do
+            if curl --silent --fail http://127.0.0.1:8787/preview-health; then
+              break
+            fi
+            sleep 2
+          done
+          node deploy/smoke-preview.mjs
+      - name: Show container logs and clean up
+        if: always()
+        run: |
+          docker logs tm4c123-private-preview || true
+          docker rm -f tm4c123-private-preview || true

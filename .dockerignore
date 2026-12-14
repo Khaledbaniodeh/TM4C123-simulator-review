@@ -1,0 +1,14 @@
+# Keep the image independent of the developer's machine.
+.git
+.github
+.tools
+node_modules
+test-results
+playwright-report
+.vscode
+.idea
+*.log
+*.elf
+*.map
+*.bin
+*.o
