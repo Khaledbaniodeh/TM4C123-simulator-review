@@ -18,27 +18,13 @@ concurrency:
 
 jobs:
   docker-preview:
-    name: Preview container parity (${{ matrix.label }})
+    name: Preview container parity (GCC, Renode, gateway, browser)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     defaults:
       run:
         # Explicit bash enables pipefail, so "command | tee log" keeps failing steps red.
         shell: bash
-    strategy:
-      fail-fast: false
-      matrix:
-        # Railway's Trial allows 1 GB / 2 vCPU per service over two replicas,
-        # so one replica may get only half. Both sizes must work.
-        include:
-          - id: 1g
-            label: 1 GB, 2 vCPU
-            memory: 1g
-            cpus: 2
-          - id: 512m
-            label: 512 MB, 1 vCPU
-            memory: 512m
-            cpus: 1
     env:
       IMAGE: tm4c123-private-preview
       CONTAINER: tm4c123-private-preview
@@ -59,7 +45,6 @@ jobs:
           echo "Image size: $((bytes / 1048576)) MiB" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Node test suite inside the image (its GCC, Renode and Node)
-        if: matrix.id == '1g'
         run: |
           # publish-screenshots.test.js tests the CI screenshot publisher and needs git,
           # which the runtime image deliberately does not contain.
@@ -69,9 +54,9 @@ jobs:
           echo "Node tests inside the image: $(grep -E '^ℹ (tests|pass|fail) ' node-tests-in-image.log | tr '\n' ' ')" \
             | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - name: Start the preview with Railway-like limits (no swap, injected PORT)
+      - name: Start the preview with Railway-like limits (1 GB RAM, no swap, 2 vCPU, injected PORT)
         run: |
-          docker run -d --name "$CONTAINER" --memory=${{ matrix.memory }} --memory-swap=${{ matrix.memory }} --cpus=${{ matrix.cpus }} \
+          docker run -d --name "$CONTAINER" --memory=1g --memory-swap=1g --cpus=2 \
             -p 127.0.0.1:8787:8787 \
             -e PORT=8787 -e TM4C_PREVIEW_PASSWORD -e TM4C_PREVIEW_SSE_HEARTBEAT_MS \
             -e RAILWAY_PUBLIC_DOMAIN="$TM4C_PREVIEW_PUBLIC_DOMAIN" \
@@ -127,7 +112,7 @@ jobs:
           stop_ms=$(( ($(date +%s%N) - start) / 1000000 ))
           code=$(docker inspect -f '{{.State.ExitCode}}' "$CONTAINER")
           {
-            echo "Memory: peak $peak MiB over the whole run (limit ${{ matrix.memory }}), $now MiB at the end; OOM kills: $oom"
+            echo "Memory: peak $peak MiB over the whole run (limit 1024 MiB), $now MiB at the end; OOM kills: $oom"
             echo "Processes at the end: zombies $zombies, Renode $renode"
             echo "docker stop (SIGTERM): exited with code $code after $stop_ms ms"
           } | tee -a "$GITHUB_STEP_SUMMARY"
@@ -145,7 +130,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: preview-playwright-results-${{ matrix.id }}
+          name: preview-playwright-results
           path: |
             test-results/preview/
             test-results/*.png

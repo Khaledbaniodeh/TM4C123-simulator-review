@@ -32,7 +32,7 @@ runner and, with the container bound to the runner's loopback only:
 1. runs the repository's Node test suite **inside the image** (its GCC,
    Renode and Node), except `tests/publish-screenshots.test.js`, which tests
    the CI screenshot publisher and needs `git`;
-2. starts the container with Railway Trial-like limits: 1 GB RAM without
+2. starts the container with Railway-like limits: 1 GB RAM without
    swap, 2 vCPU, an injected `PORT` and a `RAILWAY_PUBLIC_DOMAIN`;
 3. runs `deploy/smoke-preview.mjs` from outside the container: login and
    origin rules (including a rewritten `Host`), every `apps/web` file served
@@ -50,28 +50,42 @@ runner and, with the container bound to the runner's loopback only:
 The full `CI` workflow (Node and browser suites on the runner itself) also
 runs on every push to this branch.
 
-Measured on commit 32da467 ([run 49395417757](https://github.com/Khaledbaniodeh/TM4C123-simulator/actions/runs/49395417757)):
+Measured on commit 4630cc2, 1 GB / 2 vCPU job ([run 49483477017](https://github.com/Khaledbaniodeh/TM4C123-simulator/actions/runs/49483477017);
+that run's 512 MB job failed, see below):
 
 | Measurement | Result |
 | --- | --- |
-| Image size | 1556 MiB (Railway Trial limit: 4 GB) |
+| Image size | 1556 MiB on 32da467, same Dockerfile (Railway Trial limit: 4 GB) |
 | Node suite inside the image | 178 of 178 passed |
-| Gateway, GCC, Renode and SSE checks | 15 of 15 passed; each example compiles in 21-42 ms; first PF1 HIGH about 5.2 s after Run (Renode start-up) |
-| Browser suite through the gateway, 1 GB / 2 vCPU | 141 of 141 passed in 6.8 min |
-| Memory | 29 MiB idle after start; peak 759 MiB over the whole run (cgroup peak, includes file cache); never OOM-killed |
-| After the run | no zombie processes, no Renode left running; `docker stop` exited with code 0 in 130 ms |
+| Gateway, GCC, Renode and SSE checks | 15 of 15 passed |
+| Browser suite through the gateway, 1 GB / 2 vCPU | 141 of 141 passed in 6.9 min, using 0.7 vCPU and 337 MiB on average |
+| Memory | 29 MiB idle after start; peak 757 MiB over the whole run (cgroup peak, includes file cache); no OOM kills |
+| After the run | no zombie processes, no Renode left running; `docker stop` exited with code 0 in 122 ms |
 
 ## Deploy a private preview on Railway (only after the owner approves)
 
 Nothing in this branch creates a Railway project, a domain or any paid
 resource. These are the manual steps for the owner.
 
-**Plan and cost.** Railway's Trial gives a one-time $5 credit for 30 days,
-with 1 GB RAM, shared vCPU and a 4 GB image limit; Hobby is $5/month
-including $5 of usage. Check [Railway's plans page](https://docs.railway.com/pricing/plans)
-before choosing. The CI measurements above fit the Trial (1556 MiB image,
-759 MiB peak memory under a 1 GB limit), with about a quarter of the memory
-to spare; the idle container uses about 30-50 MiB.
+**The container needs 1 GB of memory.** At 512 MB / 1 vCPU the login and GCC
+work, but Renode is killed for lack of memory on the first Run
+([run 49483477017](https://github.com/Khaledbaniodeh/TM4C123-simulator/actions/runs/49483477017)).
+
+**Plan and cost** ([plans](https://docs.railway.com/pricing/plans),
+[Trial and Free](https://docs.railway.com/pricing/free-plan), read 2026-12-15):
+
+| Plan | Price | Fits? |
+| --- | --- | --- |
+| Trial (new accounts, 30 days) | $0, no card, one-time $5 credit | Only if one replica really gets 1 GB: the docs say "1 GB of RAM", but the plan table's limits cover two replicas. Check *Settings* -> *Deploy* -> *Replica Limits* before relying on it. |
+| Free (after the Trial) | $0 | **No**: 0.5 GB |
+| Hobby | $5/month including $5 of usage | Yes: 8 GB per replica |
+
+Usage is billed at $10 per GB-month of memory and $20 per vCPU-month; builds
+are free. Estimated from the CI measurements: about $0.50 a month idle
+(about 50 MiB), $0.02-0.04 per hour of active simulation, and at most $0.07
+per hour with 1 GB and 2 vCPU fully used. The simulator itself ends a run
+after 30 minutes. On Hobby, also set a usage *Hard limit* in the workspace
+settings.
 
 1. **Create the project.** In Railway: *New Project* → *Deploy from GitHub
    repo*. When the Railway GitHub App asks for access, choose *Only select
@@ -101,8 +115,8 @@ to spare; the idle container uses about 30-50 MiB.
    Railway). Railway provides `RAILWAY_PUBLIC_DOMAIN` itself.
 4. **Deploy settings** (Service → *Settings* → *Deploy*):
    *Healthcheck Path* `/preview-health`; *Restart Policy* `On Failure`;
-   keep **one** replica in **one** region (the simulator keeps its single
-   session in memory). Leave *Serverless* (app sleeping) off for the first
+   keep **one** replica in **one** region, the one closest to the testers
+   (the simulator keeps its single session in memory). Leave *Serverless* (app sleeping) off for the first
    test; it can save cost later.
 5. **Domain.** *Settings* → *Networking* → *Generate Domain*, target port
    **8080** (the container also listens on 127.0.0.1:5123 internally; never
