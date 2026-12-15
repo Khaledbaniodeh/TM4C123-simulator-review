@@ -31,10 +31,15 @@
 //     clear it and wait for it); PLLSTAT.LOCK = powered.
 //   - The CPU instruction rate (Renode MIPS) and the SysTick core clock
 //     follow the system clock; GPTM timers subscribe to SystemClockChanged.
-//   - Every other offset is unsupported: reads return 0, writes are ignored,
-//     both emit `unsupported-register-access`.
+//   - Every other offset is unsupported: reads return 0, writes are ignored.
+//     The first read and the first write of each emit
+//     `unsupported-register-access`: firmware can wait on such a register
+//     forever (PRUART), and one event per read would flood the event stream.
+//   - Enabling the clock of a module that has only a placeholder (UART0, ...)
+//     emits one `unsupported-feature` event that names it.
 //
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 
@@ -104,6 +109,8 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             rcc2 = Rcc2Reset;
             ris = 0;
             imc = 0;
+            reportedAccesses.Clear();
+            reportedModules.Clear();
             SystemClockHz = 0;
             GpioClocksChanged?.Invoke();
             TimerClocksChanged?.Invoke();
@@ -207,6 +214,7 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 return;
             default:
                 ReportUnsupported(offset, "write", value);
+                ReportUnsupportedModules(offset, value);
                 return;
             }
 
@@ -468,8 +476,33 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
             }
         }
 
+        /// <summary>Names the modules whose run-mode clock gate (RCGCx) was just enabled but that are not modeled.</summary>
+        private void ReportUnsupportedModules(long offset, uint value)
+        {
+            if(!UnsupportedGates.TryGetValue(offset, out var family))
+            {
+                return;
+            }
+            for(var index = 0; index < 8; index++)
+            {
+                var module = family + index;
+                if((value & (1u << index)) == 0 || !reportedModules.Add(module))
+                {
+                    continue;
+                }
+                TM4C123EventSink.Emit(machine, "unsupported-feature",
+                    "\"peripheral\":" + TM4C123EventSink.Str(module) +
+                    ",\"feature\":\"module\",\"detail\":" +
+                    TM4C123EventSink.Str($"{module} is not supported by the simulator yet. Its ready bit (PR{family}) stays 0, so a program that waits for it does not get any further."));
+            }
+        }
+
         private void ReportUnsupported(long offset, string access, uint value, string reason = "register not modeled")
         {
+            if(!reportedAccesses.Add(offset * 2 + (access == "write" ? 1 : 0)))
+            {
+                return;
+            }
             this.Log(LogLevel.Warning, "Unsupported SYSCTL {0} at offset 0x{1:X3} (value 0x{2:X8}): {3}", access, offset, value, reason);
             TM4C123EventSink.Emit(machine, "unsupported-register-access",
                 "\"peripheral\":\"SYSCTL\"" +
@@ -491,6 +524,9 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         private uint ris;
         private uint imc;
 
+        // Reported since the last reset.
+        private readonly HashSet<long> reportedAccesses = new HashSet<long>();
+        private readonly HashSet<string> reportedModules = new HashSet<string>();
         private readonly IMachine machine;
 
         private const long BaseAddress = 0x400FE000;
@@ -512,6 +548,13 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         private const uint Rcc2UseRcc2 = 1u << 31;
         private const uint RisPllLock = 1u << 6;
         private const uint RisMask = 0x00000052; // BOR1, MOFRIS, PLLLRIS and friends; only PLLLRIS is ever set
+
+        // Run-mode clock gates of modules with only a placeholder region; bit n gates module n.
+        private static readonly Dictionary<long, string> UnsupportedGates = new Dictionary<long, string>
+        {
+            { 0x618, "UART" }, { 0x61C, "SSI" }, { 0x620, "I2C" }, { 0x634, "CAN" },
+            { 0x640, "PWM" }, { 0x644, "QEI" }, { 0x65C, "WTIMER" },
+        };
 
         private enum Registers : long
         {

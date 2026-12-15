@@ -25,6 +25,11 @@
 // workspace's potentiometer or the API) and SetDieTemperatureMillidegrees().
 // Both keep their values across an MCU reset.
 //
+// Reporting: a program that converts without a pause completes up to a
+// million sequences per second. Every conversion and interrupt is simulated,
+// but an unchanged result is reported at most once per RepeatReportNs, so the
+// event stream (and everything that reads it) is not flooded.
+//
 // Not modeled (reported as `unsupported-feature`, never silently accepted):
 // differential sampling, digital comparators, external VREF, triggers other
 // than processor/always (comparator, GPIO, timer, PWM), GSYNC/SYNCWAIT,
@@ -426,14 +431,17 @@ namespace Antmicro.Renode.Peripherals.Analog
                 ris |= 1u << sequencer.Index;
                 UpdateInterrupts();
             }
-            if(trigger == "processor" || !sequencer.ReportedAlways)
+            var result = string.Join(",", samples);
+            if(trigger == "processor" ? result != sequencer.ReportedResult || IsDue(sequencer.ReportedAtNs) : !sequencer.ReportedAlways)
             {
                 sequencer.ReportedAlways |= trigger == "always";
+                sequencer.ReportedResult = result;
+                sequencer.ReportedAtNs = NowNs;
                 TM4C123EventSink.Emit(machine, "adc-sequence-complete",
                     "\"peripheral\":" + TM4C123EventSink.Str(name) +
                     ",\"sequencer\":" + TM4C123EventSink.Num(sequencer.Index) +
                     ",\"trigger\":" + TM4C123EventSink.Str(trigger) +
-                    ",\"samples\":[" + string.Join(",", samples) + "]");
+                    ",\"samples\":[" + result + "]");
             }
         }
 
@@ -449,11 +457,32 @@ namespace Antmicro.Renode.Peripherals.Analog
                 }
                 lineStates[index] = asserted;
                 lines[index].Set(asserted);
+                // Reported in pairs: the clearing of an interrupt whose assertion was reported is, too.
+                if(asserted)
+                {
+                    lineReported[index] = IsDue(lineReportedAtNs[index]);
+                    if(lineReported[index])
+                    {
+                        lineReportedAtNs[index] = NowNs;
+                    }
+                }
+                if(!lineReported[index])
+                {
+                    continue;
+                }
                 TM4C123EventSink.Emit(machine, "interrupt-line-changed",
                     "\"peripheral\":" + TM4C123EventSink.Str(name + "SS" + index) +
                     ",\"asserted\":" + (asserted ? "true" : "false") +
                     ",\"mis\":" + TM4C123EventSink.Hex(masked));
             }
+        }
+
+        private ulong NowNs => machine.LocalTimeSource.ElapsedVirtualTime.TotalNanoseconds;
+
+        /// <summary>True if something last reported at <paramref name="reportedAtNs"/> (null: never) may be repeated.</summary>
+        private bool IsDue(ulong? reportedAtNs)
+        {
+            return reportedAtNs == null || NowNs - reportedAtNs.Value >= RepeatReportNs;
         }
 
         private void RequireClock(long offset, string access, uint value)
@@ -524,6 +553,10 @@ namespace Antmicro.Renode.Peripherals.Analog
 
             public bool ReportedAlways { get; set; }
 
+            public string ReportedResult { get; set; }
+
+            public ulong? ReportedAtNs { get; set; }
+
             public uint FifoStatus
             {
                 get
@@ -552,6 +585,8 @@ namespace Antmicro.Renode.Peripherals.Analog
                 Busy = false;
                 pendingTrigger = null;
                 ReportedAlways = false;
+                ReportedResult = null;
+                ReportedAtNs = null;
                 fifo.Clear();
                 head = 0;
                 tail = 0;
@@ -724,6 +759,8 @@ namespace Antmicro.Renode.Peripherals.Analog
         private readonly Dictionary<char, TM4C123GPIO> ports;
         private readonly GPIO[] lines;
         private readonly bool[] lineStates = new bool[4];
+        private readonly bool[] lineReported = new bool[4];
+        private readonly ulong?[] lineReportedAtNs = new ulong?[4];
         private readonly Sequencer[] sequencers;
         private readonly int[] inputMillivolts = new int[ChannelCount];
         private readonly HashSet<string> warnedInputs = new HashSet<string>();
@@ -731,6 +768,7 @@ namespace Antmicro.Renode.Peripherals.Analog
 
         private uint actss, ris, im, ostat, ustat, emux, tssel, sspri, spc, sac, ctl, pc, cc;
 
+        private const ulong RepeatReportNs = 5_000_000;
         private const int ChannelCount = 12;
         private const double ReferenceVolts = 3.3;
         private const long SequencerBase = 0x040;

@@ -220,6 +220,65 @@ describe("execution: Experiment 9 ADC", { timeout: 900_000 }, () => {
     });
   });
 
+  for (const mode of ["polling", "interrupts"]) {
+    it(`converting without a pause (${mode}): the firmware gets every conversion; unchanged ones are not reported again and again`, async () => {
+      const source = `#include "TM4C123.h"
+volatile uint32_t g_adc, g_samples;
+static void take_sample(void)
+{
+    g_adc = ADC0->SSFIFO3;
+    ADC0->ISC = 8u;
+    g_samples++;
+    if (g_adc >= 2048u) { GPIOF->DATA |= 8u; } else { GPIOF->DATA &= ~8u; }
+}
+void ADC0SS3_Handler(void) { take_sample(); }
+int main(void)
+{
+    SYSCTL->RCGCGPIO |= (1u << 4) | (1u << 5);
+    SYSCTL->RCGCADC |= 1u;
+    while ((SYSCTL->PRGPIO & 0x30u) != 0x30u || (SYSCTL->PRADC & 1u) == 0u) { }
+    GPIOE->AFSEL |= 8u; GPIOE->DEN &= ~8u; GPIOE->AMSEL |= 8u;
+    GPIOF->DIR |= 8u; GPIOF->DEN |= 8u;
+    ADC0->SSCTL3 = 6u;
+#if ${mode === "interrupts" ? 1 : 0}
+    ADC0->EMUX = 0xF000u; ADC0->IM = 8u; NVIC_EnableIRQ(ADC0SS3_IRQn);
+    ADC0->ACTSS = 8u;
+    for (;;) { }
+#else
+    ADC0->ACTSS = 8u;
+    for (;;) { ADC0->PSSI = 8u; while ((ADC0->RIS & 8u) == 0u) { } take_sample(); }
+#endif
+}
+`;
+      await withFirmware(source, async (session, { elf }) => {
+        await session.setAnalogInput("PE3", 0.5);
+        await session.runFor(20n * MS);
+        const samples = await read(session, elf, "g_samples");
+        assert.ok(samples > 2_000, `${samples} samples in 20 ms`);
+        assert.equal(await read(session, elf, "g_adc"), expectedCode(0.5));
+        assert.equal(await session.pinState("F", 3), "low");
+
+        // At most one report (or assert/clear pair) per 5 ms, plus the first.
+        const of = (type) => session.events.filter((e) => e.type === type);
+        assert.ok(of("adc-sequence-complete").length >= 1 && of("adc-sequence-complete").length <= 5, `${of("adc-sequence-complete").length} results`);
+        const irq = of("interrupt-line-changed").map((e) => e.asserted);
+        assert.ok(irq.length <= 10, `${irq.length} interrupt reports`);
+        assert.ok(irq.every((asserted, index) => asserted === (index % 2 === 0)), "assert and clear are reported in pairs");
+        assert.equal(irq.length > 0, mode === "interrupts");
+
+        // A new voltage reaches the firmware at the next conversion, and a changed result is reported at once.
+        await session.setAnalogInput("PE3", 3.0);
+        await session.runFor(1n * MS);
+        assert.equal(await read(session, elf, "g_adc"), expectedCode(3.0));
+        assert.equal(await session.pinState("F", 3), "high");
+        assert.ok((await read(session, elf, "g_samples")) > samples);
+        if (mode === "polling") {
+          assert.equal(of("adc-sequence-complete").at(-1).samples[0].code, expectedCode(3.0));
+        }
+      });
+    });
+  }
+
   it("negative: ADC access without RCGCADC raises a precise bus fault", async () => {
     const source = (await exampleSource("adc-potentiometer"))
       .replace("SYSCTL->RCGCADC |= (1u << 0);             /* ADC0 clock */", "/* ADC0 clock not enabled */")

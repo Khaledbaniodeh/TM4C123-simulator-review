@@ -36,14 +36,14 @@ instruction is 62.5 ns.
 | `clock-gate-changed` | SYSCTL | `peripheral` (e.g. `GPIOF`, `TIMER1`), `enabled` |
 | `system-clock-changed` | SYSCTL, on reset and whenever RCC/RCC2 change the clock | `hz`, `source` (`PIOSC`, `MOSC`, `PLL(MOSC)`, …), `pll`, `divisor`, `cause` (`reset`/`clock-register`/`pll-powered`) |
 | `clock-configuration-warning` | SYSCTL | `detail`, `rcc`, `rcc2` — e.g. above 80 MHz, PLL selected while powered down |
-| `adc-sequence-complete` | ADC, per processor-triggered sequence (first one only for continuous mode) | `peripheral`, `sequencer`, `trigger`, `samples[]` {`step`, `input` (`AIN0`…/`TS`), `volts`, `code`} |
+| `adc-sequence-complete` | ADC, per processor-triggered sequence (first one only for continuous mode); an unchanged result at most every 5 ms | `peripheral`, `sequencer`, `trigger`, `samples[]` {`step`, `input` (`AIN0`…/`TS`), `volts`, `code`} |
 | `adc-input-warning` | ADC, once per input | `peripheral`, `input`, `kind` (`unconnected`/`not-analog`/`over-range`), `detail` |
 | `timer-started` | GPTM, when `TnEN` is set | `peripheral` (e.g. `TIMER1A`), `width` (16/32), `mode`, `direction`, `intervalLoad`, `prescale`, `periodClocks`, `clockHz` |
-| `interrupt-line-changed` | GPIO, GPTM (`TIMERnA`/`TIMERnB`), ADC (`ADCnSSm`) | `peripheral`, `asserted`, `mis` |
+| `interrupt-line-changed` | GPIO, GPTM (`TIMERnA`/`TIMERnB`), ADC (`ADCnSSm`, at most one assert/clear pair every 5 ms) | `peripheral`, `asserted`, `mis` |
 | `bus-fault` | GPIO, GPTM, ADC (unclocked access) | `peripheral`, `address`, `access`, `value`, `reason` |
-| `unsupported-register-access` | SYSCTL, GPIO, GPTM, ADC | `peripheral`, `address`, `offset`, `access`, `value`, `reason` |
+| `unsupported-register-access` | SYSCTL (first access per register/direction since reset), GPIO, GPTM, ADC | `peripheral`, `address`, `offset`, `access`, `value`, `reason` |
 | `unimplemented-peripheral-access` | Placeholder regions (UART, wide timers, SSI, …) | `peripheral`, `address`, `access`, `reason` — first access per register/direction |
-| `unsupported-feature` | GPIO (AFSEL, AMSEL, ADC/DMA triggers), GPTM (capture, PWM, RTC, …), ADC (triggers, differential, comparators), SYSCTL (`clock-propagation`) | `peripheral`, `feature`, `detail` |
+| `unsupported-feature` | GPIO (AFSEL, AMSEL, ADC/DMA triggers), GPTM (capture, PWM, RTC, …), ADC (triggers, differential, comparators), SYSCTL (`clock-propagation`; `module`: the clock of a module without a model, such as `UART0`, was enabled) | `peripheral`, `feature`, `detail` |
 | `commit-protected-write-ignored` | GPIO (GPIOCR) | `peripheral`, `register`, `bits`, `reason` |
 | `locked-register-write-ignored` | GPIO (GPIOLOCK) | `peripheral`, `register`, `value` |
 | `floating-input-read` | GPIO | `peripheral`, `bits`, `reason` |
