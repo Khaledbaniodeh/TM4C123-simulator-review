@@ -3,6 +3,7 @@
  * Server-Sent Events stream carrying real simulator events.
  */
 import assert from "node:assert/strict";
+import http from "node:http";
 import { after, before, describe, it } from "node:test";
 import { createServer, shutdown } from "../apps/orchestrator/src/server.js";
 import { exampleSource, fixtureSource } from "./helpers.js";
@@ -130,6 +131,37 @@ describe("orchestrator API", { timeout: 300_000 }, () => {
 
     const stopped = await post(`/api/sessions/${sessionId}/control`, { action: "stop" });
     assert.equal(stopped.body.state, "stopped");
+  });
+
+  it("a viewer that stops reading slows the simulation instead of filling the memory, and Stop still answers", async () => {
+    // Three LEDs changing about 60 times per ms each: every change is reported.
+    const build = await post("/api/build", { source: `#include "TM4C123.h"
+int main(void)
+{
+    SYSCTL->RCGCGPIO |= (1u << 5);
+    while ((SYSCTL->PRGPIO & (1u << 5)) == 0u) { }
+    GPIOF->DIR |= 0x0Eu; GPIOF->DEN |= 0x0Eu;
+    for (;;) { GPIOF->DATA ^= 0x0Eu; for (volatile uint32_t i = 0u; i < 100u; i++) { } }
+}
+` });
+    assert.equal(build.body.ok, true, build.body.log);
+    const { body } = await post("/api/sessions", { buildId: build.body.buildId, autoRun: true });
+    const unread = await new Promise((resolve, reject) => {
+      http.get(`${base}/api/sessions/${body.sessionId}/events`, resolve).on("error", reject);
+    });
+    await waitForMessage(body.sessionId, pf1(1));
+    await new Promise((resolve) => setTimeout(resolve, 8_000));
+
+    const asked = performance.now();
+    const stopped = await post(`/api/sessions/${body.sessionId}/control`, { action: "stop" });
+    assert.equal(stopped.body.state, "stopped");
+    assert.ok(performance.now() - asked < 5_000, "Stop is answered while the simulation waits");
+    let bytes = 0;
+    for await (const chunk of unread) {
+      bytes += chunk.length;
+    }
+    // About 100 MB without the limit; here at most the limit, one run step, and the socket buffers.
+    assert.ok(bytes > 1_000_000 && bytes < 20_000_000, `${bytes} bytes were waiting`);
   });
 
   it("example B streams PF1 LOW and never HIGH", async () => {

@@ -37,6 +37,8 @@ const EXAMPLES_DIR = path.join(repoRoot, "examples");
 const STEP_NS = 50_000_000n;
 const MAX_BODY_BYTES = 128 * 1024;
 const MAX_BUILDS = 4;
+/** Unsent event-stream data above which the simulation waits for its viewer. */
+const MAX_UNSENT_BYTES = 1_000_000;
 
 const STATIC_TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -220,12 +222,24 @@ class ActiveSimulation {
         const virtualElapsedMs = Number(this.session.virtualTimeNs - virtualStart) / 1e6;
         const wallElapsedMs = performance.now() - wallStart;
         this.status({ realTimeFactor: Math.min(1, virtualElapsedMs / wallElapsedMs) });
+        this.session.events.length = 0; // sent above; a long run must not keep them all
+        await this.viewersCaughtUp();
         if (virtualElapsedMs > wallElapsedMs) {
           await new Promise((resolve) => setTimeout(resolve, virtualElapsedMs - wallElapsedMs));
         }
       }
     };
     this.loop = loop();
+  }
+
+  /**
+   * Waits while a viewer has much left to receive. A program that changes a lot
+   * then runs more slowly instead of filling the memory with unsent messages.
+   */
+  async viewersCaughtUp() {
+    while (this.state === "running" && [...this.clients].some((client) => client.writableLength > MAX_UNSENT_BYTES)) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
   }
 
   async pause() {

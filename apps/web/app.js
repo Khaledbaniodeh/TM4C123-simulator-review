@@ -1632,6 +1632,8 @@ function describeEvent(event) {
     return [`${event.peripheral}: ${event.detail}`, "warning"];
   case "interrupt-line-changed":
     return [`${event.peripheral} interrupt ${event.asserted ? "asserted" : "cleared"}${event.asserted ? ` (MIS ${event.mis})` : ""}`, "info"];
+  case "pin-changes-summarized":
+    return [event.detail, "warning"];
   default:
     return null;
   }
