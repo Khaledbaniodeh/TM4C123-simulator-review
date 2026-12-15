@@ -63,6 +63,31 @@ test("D: holding SW1 lights the LED through polling firmware", async ({ page }) 
   await page.click("#stopButton");
 });
 
+test("D: a quick SW1 click is not left pressed when the press request is slow", async ({ page }) => {
+  // Over the internet two requests can arrive in either order. Holding the press
+  // back lets its release overtake it, unless the page sends them one at a time.
+  const handled = [];
+  await page.route("**/api/sessions/*/input", async (route) => {
+    const { pressed } = route.request().postDataJSON();
+    if (pressed) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    const response = await route.fetch();
+    handled.push(pressed ? "pressed" : "released");
+    await route.fulfill({ response });
+  });
+  await runExample(page, "sw1-red-led");
+
+  await page.locator("#sw1Button").hover();
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect.poll(() => handled).toEqual(["pressed", "released"]);
+  await expect(page.locator("#consoleOutput")).toContainText("SW1 released");
+  await expect(pinRow(page, "PF4")).toContainText("internal pull-up");
+  await expect(page.locator("#redLed")).not.toHaveClass(/active/);
+  await page.click("#stopButton");
+});
+
 test("edited source invalidates the build, and compile errors are reported", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator("#exampleSelect option")).toHaveCount(14);
