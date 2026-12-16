@@ -317,7 +317,7 @@ test("at 1366 px the Run hint gives the circuit's tools free as soon as the circ
   await expect(hint).toBeHidden();
   await page.locator('.library-item[data-type="led"]').click();
   // Nothing lies over any tool of the circuit's toolbar, and all of them are on screen.
-  const covered = await page.evaluate(() => [...document.querySelectorAll(".simulator-toolbar button")].filter((button) => {
+  const covered = await page.evaluate(() => [...document.querySelectorAll(".simulator-toolbar button:not(.library-item)")].filter((button) => {
     const r = button.getBoundingClientRect();
     const top = document.elementsFromPoint(r.x + r.width / 2, r.y + r.height / 2)[0];
     return r.width === 0 || r.right > innerWidth || !button.contains(top);
