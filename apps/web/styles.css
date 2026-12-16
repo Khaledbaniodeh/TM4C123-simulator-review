@@ -88,10 +88,10 @@
   display: none !important;
 }
 
+/* No height here: .application fills the window, and a host's banner above it must not make the page scroll. */
 html,
 body {
   width: 100%;
-  min-height: 100%;
   margin: 0;
 }
 

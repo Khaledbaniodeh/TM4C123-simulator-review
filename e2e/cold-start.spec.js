@@ -49,6 +49,29 @@ for (const [name, url, count] of [
   });
 }
 
+test("a host's banner above the page cannot push the toolbar out of sight", async ({ page }) => {
+  await page.goto("/");
+  await expectLoaded(page);
+  const whole = () => page.evaluate(() => {
+    scrollTo(0, 1_000);
+    const box = document.querySelector("#runButton").getBoundingClientRect();
+    return { scrolled: scrollY, runAt: document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest("button")?.id };
+  });
+  expect(await whole()).toEqual({ scrolled: 0, runAt: "runButton" });
+  // What blitz.cloud does to a page of the free plan: a fixed 40 px bar, and that much less height for the page.
+  await page.evaluate(() => {
+    const height = `${innerHeight - 40}px`;
+    document.documentElement.style.setProperty("margin-top", "40px", "important");
+    for (const element of [document.documentElement, document.body, document.querySelector(".application")]) {
+      element.style.setProperty("height", height, "important");
+    }
+    const bar = document.createElement("div");
+    bar.style.cssText = "position: fixed; inset: 0 0 auto; height: 40px; z-index: 2147483647";
+    document.body.prepend(bar);
+  });
+  expect(await whole()).toEqual({ scrolled: 0, runAt: "runButton" });
+});
+
 test("gives up after 10 reloads when a file never comes, and a blocked third-party script causes none", async ({ page }) => {
   test.slow();
   // A host's or an ad blocker's script on the page is not ours to wait for.
