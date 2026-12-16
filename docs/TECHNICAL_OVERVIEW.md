@@ -110,8 +110,8 @@ Key design choices (see [`DECISION_LOG.md`](DECISION_LOG.md)):
 
 - Local, trusted, single-user mode only. No container isolation yet.
 - UART is not modeled yet (Experiment 10).
-- Approximate timing: 1 instruction per clock at the configured system clock
-  (decision D-030); event timestamps at translation-block granularity.
+- Approximate timing: about 1.5 clocks per instruction at the configured
+  system clock (decision D-036); event timestamps at translation-block granularity.
 - Interactive runs reach ~0.5–0.8× real time on Windows (Monitor round-trip
   latency). The UI shows the measured factor.
 - No physical-hardware comparison yet.

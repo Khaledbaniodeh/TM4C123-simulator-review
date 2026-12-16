@@ -416,14 +416,15 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         }
 
         /// <summary>
-        /// Makes the CPU instruction rate (1 instruction per cycle) and the
-        /// SysTick core clock follow the system clock. Uses reflection so the
+        /// Makes the CPU instruction rate (about 1.5 clocks per instruction,
+        /// D-036) and the SysTick core clock follow the system clock. Uses reflection so the
         /// model does not depend on Renode member names at compile time; a
         /// missing member is reported instead of silently ignored.
         /// </summary>
         private void ApplyClockToCore(long hz)
         {
-            var mips = Math.Max(1, hz / 1_000_000);
+            // Renode takes whole MIPS: 33 at 50 MHz, 11 at 16 MHz, 53 at 80 MHz.
+            var mips = Math.Max(1, (long)Math.Round(hz / (ClocksPerInstruction * 1_000_000)));
             foreach(var cpu in machine.SystemBus.GetCPUs())
             {
                 if(!SetNumericProperty(cpu, "PerformanceInMips", mips))
@@ -437,6 +438,13 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
                 ReportClockApplyFailure("NVIC SysTick", "Frequency");
             }
         }
+
+        /// <summary>
+        /// Average clocks per instruction. A delay loop of SUBS + BNE takes 3
+        /// clocks for its 2 instructions on a Cortex-M4 (the taken branch
+        /// refills the pipeline). One average for all code, not cycle-accurate.
+        /// </summary>
+        private const double ClocksPerInstruction = 1.5;
 
         private static bool SetNumericProperty(object target, string name, long value)
         {

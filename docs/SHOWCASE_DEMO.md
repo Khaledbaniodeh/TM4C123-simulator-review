@@ -96,8 +96,8 @@ the previous work.
 
 ## Questions to expect
 
-- *Is it cycle-accurate?* No: one instruction per clock at the configured
-  system clock; see [`PERFORMANCE.md`](PERFORMANCE.md).
+- *Is it cycle-accurate?* No: about 1.5 clocks per instruction at the
+  configured system clock; see [`PERFORMANCE.md`](PERFORMANCE.md).
 - *Can students use it online?* Not yet: the compile/execute backend needs a
   validated isolation design first ([`SECURITY.md`](../SECURITY.md)).
 - *Is it compatible with Wokwi?* The `diagram.json` format is inspired by

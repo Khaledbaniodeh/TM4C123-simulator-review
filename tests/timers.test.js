@@ -59,6 +59,37 @@ describe("execution: Experiment 7 clocks, SysTick, and GPTM", { timeout: 900_000
     });
   });
 
+  it("a SUBS/BNE delay loop takes about 3 clocks per pass (Experiment 5's assumption, D-036)", async () => {
+    // 1,000,000 passes: 60 ms at 50 MHz (with the device header, SystemInit starts the PLL), 187.5 ms at 16 MHz.
+    for (const [include, expectedMs] of [['#include "TM4C123.h"', 60], ["", 187.5]]) {
+      const source = `${include}
+__asm__(".syntax unified\\n.thumb\\n.thumb_func\\nDELAY:\\n SUBS R0, R0, #1\\n BNE DELAY\\n BX LR\\n");
+extern void DELAY(unsigned passes);
+#define REG(address) (*(volatile unsigned *)(address))
+int main(void)
+{
+    REG(0x400FE608) |= 0x20;
+    while ((REG(0x400FEA08) & 0x20) == 0) { }
+    REG(0x40025400) |= 2;
+    REG(0x4002551C) |= 2;
+    for (;;) {
+        REG(0x40025008) ^= 2;
+        DELAY(1000000);
+    }
+}
+`;
+      await withFirmware(source, async (session) => {
+        await session.runFor(800n * MS);
+        assertClean(session.events);
+        const intervals = toggleIntervals(session.events, "PF1").slice(1).map((ns) => Number(ns) / 1e6);
+        assert.ok(intervals.length >= 2, `expected several toggles, got ${intervals.length}`);
+        for (const ms of intervals) {
+          assert.ok(Math.abs(ms - expectedMs) <= expectedMs * 0.04, `delay ${ms} ms, expected about ${expectedMs} ms`);
+        }
+      });
+    }
+  });
+
   it("G: PLL raises the clock to 50 MHz and SysTick fires every 100 ms", async () => {
     await withFirmware(await exampleSource("systick-blink"), async (session) => {
       await session.runFor(1_050n * MS);

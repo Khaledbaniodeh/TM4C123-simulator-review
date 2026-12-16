@@ -38,8 +38,8 @@ export const PERIPHERAL_SOURCES = Object.freeze([
 
 export const PLATFORM = path.join(RENODE_DIR, "platforms", "tm4c123gh6pm.repl");
 
-/** Approximate instruction rate: 16 MHz PIOSC default clock at ~1 instruction per cycle. */
-export const CPU_MIPS = 16;
+/** Approximate instruction rate at reset: the 16 MHz PIOSC clock at about 1.5 clocks per instruction (D-036). */
+export const CPU_MIPS = 11;
 
 export const SESSION_LIMITS = Object.freeze({
   startupTimeoutMs: 120_000,

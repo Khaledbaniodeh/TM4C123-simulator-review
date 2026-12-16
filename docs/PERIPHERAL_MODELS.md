@@ -17,7 +17,7 @@ has been compared against a physical LaunchPad yet**.
 | SRAM | 32 KB at `0x20000000` | Table 2-4 |
 | NVIC | Renode built-in at `0xE000E000`, 3 priority bits (`priorityMask 0xE0`) | §3.1.2 |
 | SysTick | Renode NVIC, clocked at the live system clock (16 MHz at reset) | Periods verified at 16/50/80 MHz (`tests/timers.test.js`) |
-| Instruction rate | System clock in MHz as MIPS (16 at reset, 50 with the lab PLL setup) — 1 instruction/clock | Approximation — not cycle-accurate (D-030) |
+| Instruction rate | System clock in MHz / 1.5 as MIPS (11 at reset, 33 with the lab PLL setup) — about 1.5 clocks/instruction | Approximation — not cycle-accurate (D-036) |
 | Bit-banding | Not modeled | — |
 
 ## System Control (`TM4C123SystemControl.cs`, `0x400FE000`)

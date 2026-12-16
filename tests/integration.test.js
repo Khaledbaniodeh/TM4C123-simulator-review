@@ -144,13 +144,13 @@ describe("execution: GPIOF PF1 vertical slice", { timeout: 600_000 }, () => {
       const highs = edges.filter((e) => e.level === 1).map((e) => BigInt(e.virtualTimeNs));
       assert.ok(highs.length >= 3, `expected several rising edges, got ${highs.length}`);
       // Event timestamps are synchronized at translation-block boundaries,
-      // so allow a jitter of a few instructions (1 us = 16 instructions).
+      // so allow a jitter of a few instructions (1 us = 11 instructions).
       const periods = highs.slice(1).map((t, i) => t - highs[i]);
       for (const period of periods) {
         const delta = period > periods[0] ? period - periods[0] : periods[0] - period;
         assert.ok(delta <= 1_000n, `period ${period} ns deviates from ${periods[0]} ns by more than 1 us`);
       }
-      // ~100k loop iterations of the -O0 delay at 16 MIPS: tens of milliseconds per half period.
+      // ~100k loop iterations of the -O0 delay at 11 MIPS: tens of milliseconds per half period.
       assert.ok(periods[0] > 10n * MS && periods[0] < 1_000n * MS, `unexpected period ${periods[0]} ns`);
     });
   });
