@@ -581,7 +581,8 @@ datasheet rules (oscillator source, XTAL table, PLL 400 MHz VCO with the
 applied to:
 
 - the CPU instruction rate (Renode `PerformanceInMips` = MHz, i.e. one
-  instruction per clock; not cycle-accurate),
+  instruction per clock; not cycle-accurate; changed to about 1.5 clocks per
+  instruction by D-036),
 - the SysTick core clock (Renode NVIC `Frequency`),
 - every GPTM instance (`LimitTimer.Frequency`).
 
@@ -771,6 +772,42 @@ part moves, so routing happens once, when a wire is created.
 
 ---
 
+### D-036 — Instruction Rate: About 1.5 Clocks per Instruction
+
+**Date:** 2026-12-16
+**Status:** Proposed (amends D-030)
+
+**Decision:**
+
+The CPU instruction rate is the system clock divided by 1.5, rounded to whole
+MIPS (Renode takes no fraction): 33 at 50 MHz, 11 at the 16 MHz reset clock,
+53 at 80 MHz. Peripheral clocks (SysTick, GPTM, ADC) are unchanged.
+
+**Reason:**
+
+Experiment 5 times its blink with a `SUBS`/`BNE` loop and states the
+assumption: about 3 clocks per pass, so 1,000,000 passes take about 60 ms at
+50 MHz. Each pass is two instructions, so at one instruction per clock
+(D-030) the simulated delay was 40.0 ms, a third short. Measured in CI with
+the pinned Renode, 1,000,000 passes at 50 MHz:
+
+| Setting | Delay |
+|---|---|
+| `PerformanceInMips` 50 (D-030) | 40.0 ms |
+| `PerformanceInMips` 50, `CyclesPerInstruction` 1.5 or 3 | 40.0 ms (changes the cycle counter only) |
+| `PerformanceInMips` 33 (this decision) | 60.6 ms |
+
+Loads, stores, and taken branches take more than one clock on a Cortex-M4, so
+1.5 is also closer than 1 for compiled delay loops.
+
+**Conditions:**
+
+One average for all code; not cycle-accurate. Rounding to whole MIPS leaves
+delays within 1 % at 50 MHz and 3 % at 16 MHz of the 1.5 target. Use SysTick
+or a timer for exact periods.
+
+---
+
 ## Adding a New Decision
 
 A new decision entry should include:
@@ -822,9 +859,10 @@ Architecture-changing implementation must not begin before the relevant decision
 | D-027 | Logic-level netlist for external parts | Accepted |
 | D-028 | Development without local builds (GitHub Actions mode) | Accepted |
 | D-029 | MCU reset keeps external drivers connected | Accepted |
-| D-030 | System clock drives CPU rate, SysTick, and GPTM | Accepted |
+| D-030 | System clock drives CPU rate, SysTick, and GPTM | Accepted (rate amended by D-036) |
 | D-031 | Original CMSIS-style device header and device-support linking | Accepted |
 | D-032 | LCD1602 as a workspace part driven by GPIO events | Accepted |
 | D-033 | ADC model, analog inputs, and the workspace potentiometer | Accepted |
 | D-034 | Polling firmware speed: measured, no engine change | Accepted |
 | D-035 | Clean automatic routes for new wires | Accepted |
+| D-036 | Instruction rate: about 1.5 clocks per instruction | Proposed |

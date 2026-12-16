@@ -40,7 +40,7 @@ for every row**.
 | Masked `GPIODATA` addressing (e.g. `0x40025008` for PF1, `0x40025038` for PF1–PF3) | ✅ | `gpiof-blink` uses the `0x40025008` alias; blink + determinism tests |
 | RGB LED PF1/PF2/PF3 | ✅ PF1 · 🟡 PF2/PF3 | PF3 toggled in the interrupt test; PF2 shares the same code path, but no test drives it |
 | Color combinations | 🟡 | Same GPIO path; no dedicated combination test yet |
-| Software delay blink | ✅ | Blink test; the period follows the instruction count at 16 MIPS (approximate) |
+| Software delay blink | ✅ | Blink test; the period follows the instruction count at 11 MIPS (approximate) |
 | Keil ARMASM source (`AREA`, `EXPORT __main`, `PROC/ENDP`) | ⛔ Not supported | See below |
 
 **ARMASM → GNU assembler conversion path** (manual today; an automated

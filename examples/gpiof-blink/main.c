@@ -5,9 +5,9 @@
  *
  * Timing note: a busy-wait loop has no fixed duration in seconds. In the
  * simulator its period follows from the number of executed instructions
- * and the configured instruction rate (16 MIPS, approximating the 16 MHz
- * PIOSC default clock at one instruction per cycle). Real silicon adds
- * flash wait states and pipeline effects, so the simulated period is an
+ * and the configured instruction rate (11 MIPS, approximating the 16 MHz
+ * PIOSC default clock at about 1.5 clocks per instruction). On real silicon
+ * the clocks differ per instruction, so the simulated period is an
  * approximation. Use SysTick or a GPTM timer for precise timing.
  *
  * Writes go through the masked DATA address for PF1 only
