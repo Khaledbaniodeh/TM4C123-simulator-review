@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
-import { highlightHtml, tokenize } from "../apps/web/c-highlight.js";
+import { highlightHtml, tokenize, tokenizeAssembly } from "../apps/web/c-highlight.js";
 
 const kinds = (source) => tokenize(source).filter((t) => t.kind !== "plain").map((t) => `${t.kind}:${t.text}`);
 
@@ -15,6 +15,20 @@ describe("firmware editor syntax colouring", () => {
       const source = await readFile(new URL(`../examples/${id}/main.c`, import.meta.url), "utf8");
       assert.equal(tokenize(source).map((t) => t.text).join(""), source, id);
     }
+  });
+
+  it("colours .s files as assembly, and gives them back exactly", async () => {
+    for (const id of ["lab5-blink", "lab5-rgb"]) {
+      const source = await readFile(new URL(`../examples/${id}/main.s`, import.meta.url), "utf8");
+      assert.equal(tokenizeAssembly(source).map((t) => t.text).join(""), source, id);
+    }
+    const source = "        .equ RED, 0x2   @ Keil's \"red\"\nloop:   ADD.W r0, SP, #RED ; b loop\n        /* two\n lines */ LDR R1, =value\n";
+    assert.deepEqual(tokenizeAssembly(source).filter((t) => t.kind !== "plain").map((t) => `${t.kind}:${t.text}`), [
+      "preprocessor:.equ", "constant:RED", "number:0x2", "comment:@ Keil's \"red\"",
+      "function:loop", "keyword:ADD.W", "type:r0", "type:SP", "constant:RED", "keyword:b",
+      "comment:/* two\n lines */", "keyword:LDR", "type:R1",
+    ]);
+    assert.match(highlightHtml("@ <b>\n", "main.s"), /^<span class="tok-comment">@ &lt;b&gt;<\/span>\n $/);
   });
 
   it("recognises comments, directives, strings, numbers, keywords, types, constants, and calls", () => {

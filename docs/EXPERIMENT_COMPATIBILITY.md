@@ -24,7 +24,7 @@ for every row**.
 
 | Exp. | Topic | Overall | Notes |
 |---|---|---|---|
-| 5 | GPIO output | ✅ for the hardware behavior (C firmware) · ⛔ for the original ARMASM source | Keil ARMASM is not accepted by GNU `as`; see the conversion path below |
+| 5 | GPIO output | ✅ with the lab's programs in GNU syntax · ⛔ for the original Keil source | Examples P and Q are both lab programs with only comments, labels and directives changed; see below |
 | 6 | GPIO inputs and interrupts | ✅ Hardware behavior and `TM4C123.h`-style code verified | Example J uses `GPIOF->…`, `NVIC->IP`, `NVIC_EnableIRQ` with the project's original device header (D-031). Unmodified lab sources not tested here |
 | 7 | SysTick and GPTM timers | ✅ Core verified, incl. `TM4C123.h`-style code | PLL 50 MHz, SysTick, TIMER0A–2A verified (G–I); example K uses `SystemCoreClock`, `SysTick_Config`, `TIMER1->…` (D-031). Unmodified lab sources not tested here |
 | 8 | LCD1602 (HD44780, 4-bit, Port B) | ✅ Verified | Example L with the Experiment 8 wiring; text comes only from firmware GPIO writes (D-032). Example O is the original lab code, `main.c`, `lcd.c` and `lcd.h`, unchanged |
@@ -38,21 +38,46 @@ for every row**.
 | `RCGCGPIO` Port F clock enable | ✅ | `integration.test.js` A, missing-clock |
 | `GPIODIR`, `GPIODEN` | ✅ | A, missing-direction, missing-digital-enable |
 | Masked `GPIODATA` addressing (e.g. `0x40025008` for PF1, `0x40025038` for PF1–PF3) | ✅ | `gpiof-blink` uses the `0x40025008` alias; blink + determinism tests |
-| RGB LED PF1/PF2/PF3 | ✅ PF1 · 🟡 PF2/PF3 | PF3 toggled in the interrupt test; PF2 shares the same code path, but no test drives it |
+| RGB LED PF1/PF2/PF3 | ✅ | Example Q shows red, blue, green in the lab's order (`assembly.test.js`) |
 | Color combinations | 🟡 | Same GPIO path; no dedicated combination test yet |
 | Software delay blink | ✅ | Blink test; the period follows the instruction count at 11 MIPS (approximate) |
-| Keil ARMASM source (`AREA`, `EXPORT __main`, `PROC/ENDP`) | ⛔ Not supported | See below |
+| Delay loop time (1,000,000 passes ≈ 60 ms, 10,000,000 ≈ 0.6 s at 50 MHz) | ✅ | Examples P and Q, measured in simulated time |
+| Keil ARMASM source (`AREA`, `EXPORT __main`, `PROC/ENDP`) | ⛔ Not supported | One error explains it; see below |
 
-**ARMASM → GNU assembler conversion path** (manual today; an automated
-translator for this subset is a candidate task):
+**The lab's two programs.** They are written for Keil's assembler, ARMASM.
+The simulator builds with GCC, and GNU `as` does not read ARMASM's
+directives, so the original files cannot be built. Examples P
+([`lab5-blink`](../examples/lab5-blink/main.s)) and Q
+([`lab5-rgb`](../examples/lab5-rgb/main.s)) are the same programs in GNU
+syntax. What was changed, and nothing else:
+
+- every `;` comment became an `@` comment;
+- `NAME EQU value` became `.equ NAME, value`, with the same values;
+- `AREA RESET, CODE, READONLY` became `.text`, after a `.syntax unified` line.
+  In Keil the area has the name of the vector table's section; here the
+  vector table comes from the simulator's `startup.s`;
+- `EXPORT __main` became `.global main`, and the label `__main` became `main`:
+  `startup.s` calls `main`, where Keil's startup code calls `__main`;
+- `NAME PROC` became `.thumb_func` and `NAME:`; `ENDP` and `END` were left out;
+- the label `loop` became `loop:`;
+- three comment lines at the top name the source and its license.
+
+A test compares both versions: the constants, labels and instructions are the
+same, in the same order. As in a Keil project for this board, `SystemInit()`
+runs first and sets the clock to 50 MHz, which the lab's delays assume. This
+holds for every project with a `.s` file.
+
+**ARMASM → GNU assembler conversion path** for other code (manual; the
+app's Help lists it too):
 
 | Keil ARMASM | GNU `as` (`.syntax unified`) |
 |---|---|
-| `AREA \|.text\|, CODE, READONLY` | `.section .text` |
+| `AREA name, CODE, READONLY` | `.syntax unified`, then `.text` |
 | `THUMB` | `.thumb` |
 | `EXPORT __main` | `.global main` (this project's startup calls `main`) |
 | `__main PROC` … `ENDP` | `.thumb_func` + `main:` … (no `ENDP`) |
 | `label EQU 0x40025000` | `.equ label, 0x40025000` |
+| `loop` (a label on its own line) | `loop:` |
 | `; comment` | `@ comment` or `/* */` |
 | `ALIGN` | `.align 2` |
 | `END` | (remove) |

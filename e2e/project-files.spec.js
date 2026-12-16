@@ -121,7 +121,7 @@ test("a student's own files: add, build, follow an error to its file, reload, re
   await page.click("#addFileButton");
   await expect.poll(() => prompts.length).toBe(2);
   page.off("dialog", refuse);
-  expect(prompts[0]).toContain(".c or .h");
+  expect(prompts[0]).toContain(".c, .h or .s");
   expect(prompts[1]).toContain("File names need");
   expect(await tabs(page)).toEqual(["main.c"]);
 
@@ -175,6 +175,33 @@ test("a student's own files: add, build, follow an error to its file, reload, re
   await page.selectOption("#exampleSelect", "gpiof-blink");
   expect(await asked).toContain("your edited main.c and led.h");
   expect(await tabs(page)).toEqual(["main.c", "led.h"]);
+  expect(errors).toEqual([]);
+});
+
+test("Lab 5 in assembly: the converted example runs, and the Keil original is explained once", async ({ page }) => {
+  const errors = await open(page);
+  await page.selectOption("#exampleSelect", "lab5-rgb");
+  expect(await tabs(page)).toEqual(["main.s"]);
+  await expect(page.locator("#exampleSummary")).toContainText("Keil's assembler");
+  await expect(page.locator("#codeHighlight .tok-keyword").first()).toHaveText("BL");
+  await page.click("#runButton");
+  await expect(page.locator("#simulationStatus")).toHaveText("Running", { timeout: 120_000 });
+  await expect(page.locator('#pinTable tr[data-pin="PF2"]')).toContainText("HIGH", { timeout: 60_000 });
+  await page.screenshot({ path: "test-results/lab5-assembly-running.png" });
+  await page.click("#stopButton");
+
+  const keil = await readFile(new URL("../tests/fixtures/firmware/encs4110/gpio-example1.asm", import.meta.url), "utf8");
+  await page.fill("#codeEditor", keil.replace(/\r\n/g, "\n"));
+  await page.click("#compileButton");
+  await expect(page.locator("#editorStatus")).toHaveText(/^Build failed: 1 error/, { timeout: 90_000 });
+  await expect(page.locator("#problemsOutput button.problem-row")).toHaveCount(1);
+  await expect(page.locator("#problemsOutput")).toContainText("This is Keil assembly");
+  await page.screenshot({ path: "test-results/lab5-keil-explained.png" });
+
+  await page.click("#helpButton");
+  await expect(page.locator("#helpPanel")).toContainText("Assembly from Keil (Lab 5)");
+  await page.locator(".help-table").scrollIntoViewIfNeeded();
+  await page.screenshot({ path: "test-results/lab5-help.png" });
   expect(errors).toEqual([]);
 });
 
