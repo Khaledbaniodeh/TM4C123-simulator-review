@@ -670,11 +670,15 @@ function updateCanvasHint() {
   elements.canvasHint.hidden = history.diagram.parts.some((part) => CATALOG[part.type]?.kind !== "board");
 }
 workspace.addEventListener("clipboard", (event) => {
-  const { action, parts, wires, relocated, crowded } = event.detail;
+  const { action, parts, wires, relocated, crowded, panned } = event.detail;
   const what = `${parts} part${parts === 1 ? "" : "s"}${wires ? ` and ${wires} wire${wires === 1 ? "" : "s"} between them` : ""}`;
   if (relocated) {
     // Short enough for one line at 1024 px.
     const verb = { add: "Added", duplicate: "Duplicated" }[action] ?? "Pasted";
+    if (panned) {
+      workspaceMessage(`${verb} beside the circuit; the view moved to show it.`);
+      return;
+    }
     workspaceMessage(crowded ? `${verb} into view; no free space, so it overlaps.` : `${verb} into free space in view.`);
     return;
   }

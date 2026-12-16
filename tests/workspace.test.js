@@ -16,6 +16,7 @@ import {
   partToWorld,
   pinApproach,
   pinEscape,
+  placeBeside,
   placeInView,
   placementKey,
   pointsToRouting,
@@ -415,6 +416,36 @@ describe("geometry", () => {
     assert.ok(Math.abs(again.x - anchorWorld.x) < 1e-9 && Math.abs(again.y - anchorWorld.y) < 1e-9);
     const fit = fitViewBox({ x: 0, y: 0, width: 100, height: 100 }, 2, 0);
     assert.deepEqual(fit, { x: -50, y: 0, width: 200, height: 100 });
+  });
+
+  it("finds a free spot beside the circuit, where the view pans least, when the view has none", () => {
+    const board = { x: 0, y: 0, width: 192, height: 240 };
+    const part = { x: 48, y: 48, width: 28.8, height: 57.6 };
+    const at = (view, obstacles) => {
+      const { dx, dy } = placeBeside(part, view, obstacles);
+      assert.ok(Math.abs(dx / GRID - Math.round(dx / GRID)) < 1e-9 && Math.abs(dy / GRID - Math.round(dy / GRID)) < 1e-9, "on the grid");
+      const box = { ...part, x: part.x + dx, y: part.y + dy };
+      for (const o of obstacles) {
+        const clear = box.x + box.width + GRID <= o.x + 1e-6 || o.x + o.width + GRID <= box.x + 1e-6
+          || box.y + box.height + GRID <= o.y + 1e-6 || o.y + o.height + GRID <= box.y + 1e-6;
+        assert.ok(clear, "clear of every obstacle");
+      }
+      return box;
+    };
+    // Room at the right of the board: no pan.
+    const roomy = { x: -20, y: -20, width: 300, height: 280 };
+    const free = at(roomy, [board]);
+    assert.equal(viewBoxShowing(roomy, free), roomy);
+    // That column is taken: the view pans, at the same scale, until the new part shows.
+    const tight = { x: -20, y: -20, width: 260, height: 280 };
+    const column = { x: 201.6, y: -19.2, width: 38.4, height: 278.4 };
+    const beside = at(tight, [board, column]);
+    const view = viewBoxShowing(tight, beside);
+    assert.notEqual(view, tight);
+    assert.deepEqual([view.width, view.height], [260, 280]);
+    // Zoomed in on the board, which covers the view: past its nearest edge.
+    const zoomed = { x: 100, y: 60, width: 80, height: 80 };
+    assert.ok(Math.abs(at(zoomed, [board]).x - 201.6) < 1e-6);
   });
 
   it("shows bounds with the smallest change of view: none, a pan, or a zoom out only when they do not fit", () => {

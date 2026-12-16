@@ -197,7 +197,10 @@ for (const size of SIZES) {
     await addPart(page, "led");
     await expect(panel).toHaveAttribute("data-inspector", "open");
     expect(await zoom(page), "adding a part").toBe(before.zoom);
-    expectSameBox(await boxOf(page, "board1"), before.board);
+    if (size.width > 1280) {
+      expectSameBox(await boxOf(page, "board1"), before.board); // at 1280 the view pans a little to keep both visible
+    }
+    await expectInCanvas(page, "board1");
     await expectInCanvas(page, "led1");
     await page.screenshot({ path: `test-results/wiring-zoom-added-${size.width}x${size.height}.png` });
 
@@ -368,15 +371,17 @@ test("from a bare board: two LEDs with their own colours, bent wires, visible GN
   await expect(lit).toHaveCount(1, { timeout: 60_000 });
   await expect(page.locator('.part[data-part="led2"] .part-led.lit')).toHaveCount(0);
   await page.screenshot({ path: "test-results/wiring-led-lit-1536x695.png" });
-  const at = await page.evaluate(() => {
-    const svg = document.querySelector("#circuitCanvas");
-    const p = svg.createSVGPoint();
-    p.x = 259.2;
-    p.y = 182.4;
-    const { x, y } = p.matrixTransform(svg.getScreenCTM());
+  // Select the GND wire in the middle of its longest segment.
+  const at = await gnd.locator(".wire-core").evaluate((node) => {
+    const list = [...node.getAttribute("d").matchAll(/(-?[\d.]+)[ ,](-?[\d.]+)/g)].map((m) => ({ x: Number(m[1]), y: Number(m[2]) }));
+    const middles = list.slice(1).map((b, i) => ({
+      x: (b.x + list[i].x) / 2, y: (b.y + list[i].y) / 2, length: Math.hypot(b.x - list[i].x, b.y - list[i].y),
+    })).sort((a, b) => b.length - a.length);
+    const { x, y } = new DOMPoint(middles[0].x, middles[0].y).matrixTransform(node.getScreenCTM());
     return { x, y };
   });
   await page.mouse.click(at.x, at.y);
+  await expect(page.locator("#selectionPanel")).toContainText("led1:C");
   await page.getByRole("button", { name: "Delete selection" }).click();
   await expect(gnd).toHaveCount(0);
   await expect(lit).toHaveCount(0);

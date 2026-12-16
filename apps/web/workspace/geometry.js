@@ -555,6 +555,45 @@ export function placeInView(bounds, view, preferred, {
   return { ...center, relocated: true, crowded: true };
 }
 
+/**
+ * The free spot for a new item when the view has none left: on the grid, clear of every obstacle,
+ * where the view has to pan least to show it (see viewBoxShowing), then nearest to the middle of the
+ * view. There always is one: the search reaches past the view and every obstacle. Returns the offset
+ * { dx, dy }.
+ */
+export function placeBeside(bounds, view, obstacles, { margin = GRID, grid = GRID, clearance = GRID } = {}) {
+  const around = unionBounds([view, ...obstacles]);
+  const first = {
+    x: Math.floor((around.x - clearance - bounds.width - bounds.x) / grid),
+    y: Math.floor((around.y - clearance - bounds.height - bounds.y) / grid),
+  };
+  const last = {
+    x: Math.ceil((around.x + around.width + clearance - bounds.x) / grid),
+    y: Math.ceil((around.y + around.height + clearance - bounds.y) / grid),
+  };
+  const outside = (start, size, viewStart, viewSize) =>
+    Math.max(viewStart + margin - start, start + size + margin - viewStart - viewSize, 0);
+  let best = null;
+  for (let iy = first.y; iy <= last.y; iy++) {
+    for (let ix = first.x; ix <= last.x; ix++) {
+      const x = bounds.x + ix * grid;
+      const y = bounds.y + iy * grid;
+      const taken = obstacles.some((o) =>
+        Math.min(x + bounds.width, o.x + o.width + clearance) - Math.max(x, o.x - clearance) > 1e-6
+        && Math.min(y + bounds.height, o.y + o.height + clearance) - Math.max(y, o.y - clearance) > 1e-6);
+      if (taken) {
+        continue;
+      }
+      const pan = Math.hypot(outside(x, bounds.width, view.x, view.width), outside(y, bounds.height, view.y, view.height));
+      const off = Math.hypot(x + bounds.width / 2 - view.x - view.width / 2, y + bounds.height / 2 - view.y - view.height / 2);
+      if (!best || pan < best.pan - 1e-6 || (pan < best.pan + 1e-6 && off < best.off - 1e-6)) {
+        best = { dx: ix * grid, dy: iy * grid, pan, off };
+      }
+    }
+  }
+  return { dx: best.dx, dy: best.dy };
+}
+
 /** Key of the position of `bounds` moved by (dx, dy), for placeInView's `avoid`. */
 export function placementKey(bounds, dx, dy) {
   return `${(bounds.x + dx).toFixed(3)},${(bounds.y + dy).toFixed(3)}`;

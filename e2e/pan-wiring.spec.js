@@ -264,7 +264,7 @@ test("normal workspace gestures are unchanged when no wire is in progress", asyn
   // Pan clears the selection as before.
   await page.evaluate(() => window.__tm4c.workspace.select({ kind: "part", id: "led1" }));
   const before = await view(page);
-  await drag(page, await emptyPoint(page), 40, 20);
+  await drag(page, await emptyPoint(page), -40, 20); // to the left: the next drag needs room beyond the LED
   expect(await view(page)).not.toEqual(before);
   expect(await page.evaluate(() => window.__tm4c.workspace.selection)).toBeNull();
   // Shift+drag box-selects.

@@ -27,9 +27,9 @@ for (const size of SIZES) {
     // Zoom in so a 0.3 in cascade soon leaves the visible area.
     await page.getByRole("button", { name: "Zoom in" }).click();
     await page.getByRole("button", { name: "Zoom in" }).click();
-    const view = await page.evaluate(() => window.__tm4c.workspace.viewBox);
 
     await page.evaluate(() => window.__tm4c.workspace.select({ kind: "group", parts: ["led1", "r1"], wires: [] }));
+    const view = await page.evaluate(() => window.__tm4c.workspace.viewBox); // with the inspector open
     await page.locator("#circuitCanvas").focus();
     await page.locator("#circuitCanvas").press("Control+c");
     await expect(page.locator("#workspaceMessage")).toContainText("Copied 2 parts and 1 wire");

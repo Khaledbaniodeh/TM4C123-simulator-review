@@ -21,6 +21,7 @@ import {
   pathData,
   pinApproach,
   pinEscape,
+  placeBeside,
   placeInView,
   placementKey,
   pointsToRouting,
@@ -222,7 +223,8 @@ export class Workspace extends EventTarget {
   /**
    * Adds a part from the library: in the middle of the view when that is
    * free, otherwise on the nearest free visible canvas (the same
-   * collision-aware placement as paste and duplicate; the view never moves).
+   * collision-aware placement as paste and duplicate). With no free space in
+   * view it goes beside the circuit, and the view pans there at the same zoom.
    */
   addPart(type) {
     const definition = this.#catalog[type];
@@ -235,12 +237,23 @@ export class Workspace extends EventTarget {
       rotate: 0,
       attrs: structuredClone(definition.defaultAttrs ?? {}),
     };
-    const place = placeInView(this.#boundsOf([part]), this.#viewBox, { dx: 0, dy: 0 }, { obstacles: this.#obstacles(new Set()) });
+    const bounds = this.#boundsOf([part]);
+    const obstacles = this.#obstacles(new Set());
+    let place = placeInView(bounds, this.#viewBox, { dx: 0, dy: 0 }, { obstacles });
+    if (place.crowded) {
+      place = { ...placeBeside(bounds, this.#viewBox, obstacles), relocated: true, crowded: false };
+    }
     part.left += place.dx;
     part.top += place.dy;
+    const view = viewBoxShowing(this.#viewBox, this.#boundsOf([part]));
+    const panned = view !== this.#viewBox;
+    if (panned) {
+      this.#viewBox = view;
+      this.#applyViewBox();
+    }
     this.execute(commands.addPart(part));
     this.select({ kind: "part", id: part.id });
-    this.#reportPlacement("add", place, 1, 0);
+    this.#reportPlacement("add", { ...place, panned }, 1, 0);
     return part;
   }
 
@@ -677,7 +690,7 @@ export class Workspace extends EventTarget {
   /** Tells the app when placement moved items off their preferred spot (cascade, or the view's middle for add). */
   #reportPlacement(action, place, parts, wires) {
     if (place.relocated) {
-      this.#emit("clipboard", { action, parts, wires, relocated: true, crowded: place.crowded });
+      this.#emit("clipboard", { action, parts, wires, relocated: true, crowded: place.crowded, panned: place.panned });
     }
   }
 
