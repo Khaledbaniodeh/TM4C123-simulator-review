@@ -180,9 +180,9 @@ describe("compiler runner", () => {
     }
     assert.match(checkFileName("tm4c123.h"), /provided by the simulator/);
     assert.match(checkFileName("startup_TM4C123.s"), /provided by the simulator/);
-    assert.equal(checkProject([file("main.s")]), null);
     const file = (name) => ({ name, text: "" });
     assert.equal(checkProject([file("main.c"), file("lcd.h")]), null);
+    assert.equal(checkProject([file("main.s")]), null);
     assert.match(checkProject([file("lcd.c"), file("LCD.c")]), /two files named LCD\.c/);
     assert.match(checkProject([file("lcd.h")]), /no \.c or \.s file/);
     assert.match(checkProject([{ name: "main.c" }]), /no text/);

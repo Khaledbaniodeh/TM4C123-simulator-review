@@ -166,9 +166,9 @@ describe("build errors in assembly", () => {
   });
 
   it("C that fails to build is never called Keil code", async () => {
-    await compile({ "main.c": "/* EQU and PROC are Keil words */\nstruct PROC { int AREA; };\nint main(void)\n{\n    missing = 1;\n}\n" }, ({ diagnostics }) => {
+    await compile({ "main.c": "/* EQU and PROC are Keil words */\nstruct PROC { int AREA; };\nint EQU = 1;\nint main(void)\n{\n    missing = 1;\n}\n" }, ({ diagnostics }) => {
       assert.ok(diagnostics.every((d) => !/Keil/.test(d.message)), JSON.stringify(diagnostics));
-      assert.equal(diagnostics.find((d) => d.severity === "error").line, 5);
+      assert.equal(diagnostics.find((d) => d.severity === "error").line, 6);
     });
   });
 });
