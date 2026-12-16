@@ -15,7 +15,7 @@ import { describeAnalogInput, evaluateAnalog, potPosition } from "../apps/web/wo
 import { parseDiagram } from "../apps/web/workspace/diagram.js";
 import { CATALOG } from "../apps/web/workspace/parts.js";
 import { repoRoot } from "../scripts/lib/tools.mjs";
-import { MS, exampleSource, pinChanges, withFirmware } from "./helpers.js";
+import { MS, exampleSource, fixtureSource, pinChanges, withFirmware } from "./helpers.js";
 
 const expectedCode = (volts) => Math.min(4095, Math.round((volts / 3.3) * 4095));
 
@@ -278,6 +278,38 @@ int main(void)
       });
     });
   }
+
+  it("Lab 9 example 2 as written: temp equals the simulated die temperature to a tenth of a degree", async () => {
+    await withFirmware(await fixtureSource("encs4110/adc-example2.c"), async (session, { elf }) => {
+      const float = new DataView(new ArrayBuffer(4));
+      const rows = [];
+      for (const celsius of [25, -40, 0, 37.5, 85]) {
+        await session.setDieTemperature(celsius);
+        await session.runFor(1n * MS);
+        const code = await read(session, elf, "adc_value");
+        float.setUint32(0, await read(session, elf, "temp"));
+        const temp = float.getFloat32(0);
+        rows.push(`${celsius} C: code ${code}, temp ${temp.toFixed(2)}`);
+        // Sensor: 2.7 V - (T + 55) / 75; converter: 4096 codes over 3.3 V. One code is 0.06 C.
+        assert.ok(Math.abs(code - ((147.5 - celsius) * 4096) / (75 * 3.3)) <= 1, rows.at(-1));
+        assert.ok(Math.abs(temp - celsius) <= 0.1, rows.at(-1));
+      }
+      assertClean(session.events);
+      console.log(`::notice title=Lab 9 example 2 temperature::${rows.join(" | ")}`);
+    });
+  });
+
+  it("Lab 9 example 1 as written: the green LED switches at half of 3.3 V", async () => {
+    await withFirmware(await fixtureSource("encs4110/adc-example1.c"), async (session, { elf }) => {
+      for (const [volts, code, led] of [[0.66, 819, "low"], [1.64, 2035, "low"], [1.66, 2060, "high"], [2.64, 3276, "high"], [0, 0, "low"], [3.3, 4095, "high"]]) {
+        await session.setAnalogInput("PE3", volts);
+        await session.runFor(1n * MS);
+        assert.equal(await read(session, elf, "adc_value"), code, `${volts} V`);
+        assert.equal(await session.pinState("F", 3), led, `${volts} V`);
+      }
+      assertClean(session.events);
+    });
+  });
 
   it("negative: ADC access without RCGCADC raises a precise bus fault", async () => {
     const source = (await exampleSource("adc-potentiometer"))

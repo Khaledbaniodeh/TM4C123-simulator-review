@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import { after, before, describe, it } from "node:test";
-import { createServer, shutdown } from "../apps/orchestrator/src/server.js";
+import { createServer, nextStepNs, shutdown } from "../apps/orchestrator/src/server.js";
 import { exampleSource, fixtureSource } from "./helpers.js";
 
 let server;
@@ -208,5 +208,41 @@ int main(void)
     const invalid = await post(`/api/sessions/${body.sessionId}/input`, { pin: "PG9", level: "low" });
     assert.equal(invalid.status, 400);
     await post(`/api/sessions/${body.sessionId}/control`, { action: "stop" });
+  });
+
+  it("a turned knob changes the LED of firmware that polls the ADC in about a second (Lab 9 example 1 as written)", async () => {
+    // Polling runs at ~0.01x real time: with a fixed 50 ms step the LED followed the knob after about 10 s.
+    const pf3 = (level) => (m) => m.type === "simulator-event" && m.event.type === "digital-pin-changed" && m.event.pin.pinId === "PF3" && m.event.level === level;
+    const build = await post("/api/build", { source: await fixtureSource("encs4110/adc-example1.c") });
+    assert.equal(build.body.ok, true, build.body.log);
+    const { body } = await post("/api/sessions", { buildId: build.body.buildId, autoRun: true, inputs: { analog: { PE3: 2.64 } } });
+    await waitForMessage(body.sessionId, pf3(1));
+    await new Promise((resolve) => setTimeout(resolve, 2_000)); // past the first steps, as when a student turns the knob
+
+    const delays = [];
+    for (const [volts, level] of [[0.66, 0], [2.5, 1], [0.7, 0]]) {
+      const turned = performance.now();
+      const changed = waitForMessage(body.sessionId, following((m) => m.type === "analog-input" && m.volts === volts, pf3(level)));
+      assert.equal((await post(`/api/sessions/${body.sessionId}/input`, { analog: "PE3", volts })).status, 200);
+      await changed;
+      delays.push(Math.round(performance.now() - turned));
+    }
+    await post(`/api/sessions/${body.sessionId}/control`, { action: "stop" });
+    console.log(`::notice title=Lab 9 knob to LED (real ms)::${delays.join(", ")}`);
+    assert.ok(Math.max(...delays) < 2_000, `knob to LED took ${delays.join(", ")} ms`);
+  });
+});
+
+describe("simulation step", () => {
+  const ms = (value) => BigInt(value * 1_000_000);
+
+  it("is short in real time for slow firmware and long for fast firmware", () => {
+    assert.equal(nextStepNs(ms(50), 5_000), ms(1.5), "0.01x real time: 150 ms of wall time");
+    assert.equal(nextStepNs(ms(1.5), 150), ms(1.5), "stays where it fits");
+    assert.equal(nextStepNs(ms(0.5), 5), ms(1), "grows at most twofold per step");
+    assert.equal(nextStepNs(ms(50), 20), ms(50), "never above 50 ms");
+    assert.equal(nextStepNs(ms(0.5), 60_000), ms(0.5), "never below 0.5 ms");
+    assert.equal(nextStepNs(ms(1.5), 140) % 100_000n, 0n, "whole 0.1 ms steps");
+    assert.equal(nextStepNs(ms(50), 0), ms(50));
   });
 });
