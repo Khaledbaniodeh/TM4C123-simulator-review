@@ -24,7 +24,7 @@ The orchestrator stays a **local, trusted, single-user tool** ([SECURITY.md](../
 | HTTP server | Binds to `127.0.0.1` only and refuses other `HOST` values. API requests must carry a `Host` (and `Origin`, when sent) of `127.0.0.1:<port>` or `localhost:<port>` (DNS-rebinding defence) | `apps/orchestrator/src/server.js` (`HOST`, `isSameOrigin`) |
 | Request bodies | JSON only, at most 128 KiB | `server.js` (`MAX_BODY_BYTES`) |
 | Static files | Served from `apps/web` only; a resolved path outside it gets 403 | `server.js` (`handleStatic`) |
-| Compiler | `arm-none-eabi-gcc` started with a fixed argument vector and no shell. Source at most 64 KiB, 30 s timeout, ELF at most 1 MiB. Private temporary directory, removed afterwards | `apps/orchestrator/src/compiler.js` (`LIMITS`, `COMPILER_FLAGS`) |
+| Compiler | `arm-none-eabi-gcc` started with a fixed argument vector and no shell; project file names are checked first (`apps/web/project-files.js`). At most 16 files and 64 KiB in total, 30 s timeout, ELF at most 1 MiB. Private temporary directory, removed afterwards | `apps/orchestrator/src/compiler.js` (`LIMITS`, `COMPILER_FLAGS`) |
 | Builds | At most 4 kept, oldest evicted | `server.js` (`MAX_BUILDS`) |
 | Simulation | **One** active simulation for the whole server: starting a session stops the previous one. Renode limits: 600 s virtual time, 30 min wall time, 120 s start-up | `server.js` (`active`), `renode-session.js` (`SESSION_LIMITS`) |
 | Toolchains | Downloaded by `npm run setup:tools` and checked against pinned SHA-256 hashes | `scripts/setup-tools.mjs` |

@@ -7,6 +7,7 @@
  * parts cancel. The wire then completes normally on a distant pin.
  */
 import { expect, test } from "@playwright/test";
+import { EXAMPLE_COUNT } from "./examples.js";
 
 const SIZES = [
   { width: 1024, height: 768 },
@@ -20,7 +21,7 @@ async function open(page, size = { width: 1280, height: 720 }, example = null) {
   page.on("pageerror", (error) => errors.push(error.message));
   await page.setViewportSize(size);
   await page.goto("/");
-  await expect(page.locator("#exampleSelect option")).toHaveCount(14);
+  await expect(page.locator("#exampleSelect option")).toHaveCount(EXAMPLE_COUNT);
   if (example) {
     await page.selectOption("#exampleSelect", example);
   }

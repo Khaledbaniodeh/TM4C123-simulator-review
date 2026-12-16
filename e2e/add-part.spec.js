@@ -6,6 +6,7 @@
  * new part edits, wires, undoes, and persists normally.
  */
 import { expect, test } from "@playwright/test";
+import { EXAMPLE_COUNT } from "./examples.js";
 
 const SIZES = [
   { width: 1024, height: 768 },
@@ -19,7 +20,7 @@ async function open(page, size) {
   page.on("pageerror", (error) => errors.push(error.message));
   await page.setViewportSize(size);
   await page.goto("/");
-  await expect(page.locator("#exampleSelect option")).toHaveCount(14);
+  await expect(page.locator("#exampleSelect option")).toHaveCount(EXAMPLE_COUNT);
   await expect(page.locator('.part[data-type="tm4c123gxl-launchpad"]')).toBeVisible();
   return errors;
 }
@@ -152,7 +153,7 @@ test("a new part moves, rotates, wires, undoes, redoes, and persists", async ({ 
 
   // Workspace persistence (PR #18): a reload restores the circuit exactly.
   await page.reload();
-  await expect(page.locator("#exampleSelect option")).toHaveCount(14);
+  await expect(page.locator("#exampleSelect option")).toHaveCount(EXAMPLE_COUNT);
   await expect(page.locator('.part[data-part="led1"]')).toHaveCount(1);
   expect(await page.evaluate(() => window.__tm4c.serialize())).toBe(final);
   expect(errors).toEqual([]);

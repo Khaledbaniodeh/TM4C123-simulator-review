@@ -23,7 +23,7 @@ TM4C123-simulator/
 │       ├── platforms/        tm4c123gh6pm.repl
 │       └── peripherals/      TM4C123SystemControl.cs · TM4C123GPIO.cs ·
 │                             TM4C123UnimplementedPeripheral.cs · TM4C123EventSink.cs
-├── examples/<id>/            main.c + example.json (A–E)
+├── examples/<id>/            main.c (and other files listed in example.json) + example.json
 ├── tests/                    *.test.js (node:test) · helpers.js · fixtures/firmware/
 ├── e2e/                      Playwright browser tests
 ├── scripts/                  setup-tools.mjs · lib/tools.mjs

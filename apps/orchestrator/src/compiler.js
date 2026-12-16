@@ -1,18 +1,22 @@
 /*
  * Firmware compiler runner.
  *
- * Compiles one C translation unit plus the project startup code into a
- * Cortex-M4 ELF with the locked RISK-001 compiler profile.
+ * Compiles the student's files (one main.c, or several files such as
+ * main.c, lcd.c and lcd.h; .s files are GNU assembly) plus the project
+ * startup code into a Cortex-M4 ELF with the locked RISK-001 compiler profile.
  *
  * Device support: firmware may include the project's original CMSIS-style
  * device header (`#include "TM4C123.h"` or "TM4C123GH6PM.h", from
  * simulator/firmware/include). When it does, the build also links
  * simulator/firmware/system_TM4C123.c, so SystemInit() runs before main()
- * and SystemCoreClock is defined, as in a vendor-tool project.
+ * and SystemCoreClock is defined, as in a vendor-tool project. A project with
+ * an assembly file gets it too: the Keil startup code that the labs' assembly
+ * is written for calls SystemInit(), so their delays assume 50 MHz.
  *
  * Safety controls (trusted local development mode — see SECURITY.md):
- *   - fixed argument vector, no shell, user content never reaches argv
- *   - source-size limit, wall-clock timeout, output-size limit
+ *   - fixed argument vector, no shell; file contents never reach argv, and
+ *     file names only after checkFileName() (letters, digits, _ and -, .c/.h/.s)
+ *   - file-count and total-size limits, wall-clock timeout, output-size limit
  *   - private temporary directory, removed on failure by the caller
  *
  * Not provided here: network, memory, and process-count isolation. Those
@@ -24,8 +28,10 @@ import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { armTool, repoRoot } from "../../../scripts/lib/tools.mjs";
+import { checkProject, keilAssemblyLine } from "../../web/project-files.js";
 
 export const LIMITS = Object.freeze({
+  /** All files together. */
   maxSourceBytes: 64 * 1024,
   compileTimeoutMs: 30_000,
   maxElfBytes: 1024 * 1024,
@@ -100,6 +106,8 @@ export function run(command, args, { cwd, timeoutMs, maxOutputBytes = LIMITS.max
  *   startup.s:7: Error: …                       assembler (line only)
  *   main.c:15:(.text.main+0x8): undefined …     linker, with a line from debug info
  *   main.c:(.text+0x8): undefined …             linker, no line
+ *   lcd.c:4: multiple definition of …; main.c:3: first defined here
+ *                                               linker, two files define one name
  *   ld: region `FLASH' overflowed …             linker or driver, no location
  * `line` and `column` are null when the tool gives none: a location is never
  * guessed. Notes stay in order after the diagnostic they belong to. The build
@@ -147,6 +155,12 @@ export function parseDiagnostics(stderr, sourceName = "main.c", workDir = null) 
       });
       continue;
     }
+    match = /^(?:.*[\\/]ld(?:\.exe)?: )?(?:.*?\.o:)?(.*?\.[chsS]):(\d+): (multiple definition of .*?); (?:.*?\.o:)?(.*?\.[chsS]):(\d+): (first defined here)$/.exec(raw);
+    if (match) {
+      const at = (file, line, severity, message) => ({ file: fileName(file), line: Number(line), column: null, severity, message, origin: "linker" });
+      diagnostics.push(at(match[1], match[2], "error", match[3]), at(match[4], match[5], "note", match[6]));
+      continue;
+    }
     match = /^(?:.*[\\/])?(ld|collect2|arm-none-eabi-gcc|cc1|as)(?:\.exe)?: (?:(error|warning|fatal error): )?(.*)$/.exec(raw);
     if (match) {
       diagnostics.push({
@@ -163,17 +177,43 @@ export function parseDiagnostics(stderr, sourceName = "main.c", workDir = null) 
 }
 
 /**
- * Compiles C source into an ELF inside a fresh temporary directory.
+ * Code written for Keil's assembler gives GNU as an error on nearly every
+ * line. For each such file of a failed build, one error that says what is
+ * wrong replaces them; the diagnostics of the other files are kept.
+ */
+export function explainKeilAssembly(diagnostics, files) {
+  const explained = files.flatMap(({ name, text }) => {
+    const line = keilAssemblyLine(text);
+    const where = name.endsWith(".s") ? "" : " Assembly also needs a file of its own, ending in .s.";
+    return line === null ? [] : [{
+      file: name,
+      line,
+      column: null,
+      severity: "error",
+      message: `This is Keil assembly (AREA, EXPORT, PROC, EQU). The simulator builds with GCC, which cannot read Keil's directives; the instructions are the same. Examples P and Q are the Lab 5 programs already converted, and Help (?) lists what to change.${where}`,
+      origin: "assembler",
+    }];
+  });
+  const names = new Set(explained.map((diagnostic) => diagnostic.file));
+  return [...explained, ...diagnostics.filter((diagnostic) => !names.has(diagnostic.file))];
+}
+
+/**
+ * Compiles a project into an ELF inside a fresh temporary directory. Every
+ * .c and .s file is built and linked; .h files are found by the files that
+ * include them.
  *
- * @param {string} source C source text of main.c
+ * @param {string | {name: string, text: string}[]} project the files, or the text of a single main.c
  * @returns {Promise<{ok: boolean, workDir: string, elfPath?: string, mapPath?: string,
  *   diagnostics: object[], log: string, elf?: object, error?: string}>}
  */
-export async function compileFirmware(source) {
-  if (typeof source !== "string") {
-    throw new TypeError("source must be a string");
+export async function compileFirmware(project) {
+  const files = typeof project === "string" ? [{ name: "main.c", text: project }] : project;
+  const problem = checkProject(files);
+  if (problem) {
+    throw new TypeError(problem);
   }
-  const sourceBytes = Buffer.byteLength(source, "utf8");
+  const sourceBytes = files.reduce((sum, file) => sum + Buffer.byteLength(file.text, "utf8"), 0);
   if (sourceBytes > LIMITS.maxSourceBytes) {
     return {
       ok: false,
@@ -185,10 +225,9 @@ export async function compileFirmware(source) {
   }
 
   const workDir = await mkdtemp(path.join(os.tmpdir(), "tm4c-build-"));
-  const sourcePath = path.join(workDir, "main.c");
   const elfPath = path.join(workDir, "firmware.elf");
   const mapPath = path.join(workDir, "firmware.map");
-  await writeFile(sourcePath, source, "utf8");
+  await Promise.all(files.map((file) => writeFile(path.join(workDir, file.name), file.text, "utf8")));
 
   const args = [
     ...COMPILER_FLAGS,
@@ -196,8 +235,8 @@ export async function compileFirmware(source) {
     "-T", path.join(FIRMWARE_DIR, "linker.ld"),
     `-Wl,-Map=${mapPath}`,
     path.join(FIRMWARE_DIR, "startup.s"),
-    sourcePath,
-    ...(usesDeviceHeader(source) ? [SYSTEM_SOURCE] : []),
+    ...files.filter((file) => /\.[cs]$/.test(file.name)).map((file) => path.join(workDir, file.name)),
+    ...(files.some((file) => file.name.endsWith(".s") || usesDeviceHeader(file.text)) ? [SYSTEM_SOURCE] : []),
     "-lgcc",
     "-o", elfPath,
   ];
@@ -222,7 +261,7 @@ export async function compileFirmware(source) {
     return { ok: false, workDir, diagnostics, log, error: `Compilation exceeded ${LIMITS.compileTimeoutMs} ms and was stopped.` };
   }
   if (result.code !== 0) {
-    return { ok: false, workDir, diagnostics, log, error: "Compilation failed." };
+    return { ok: false, workDir, diagnostics: explainKeilAssembly(diagnostics, files), log, error: "Compilation failed." };
   }
 
   const { size } = await stat(elfPath);

@@ -24,6 +24,7 @@ import { compileFirmware, removeBuild, run } from "./compiler.js";
 import { RenodeSession } from "./renode-session.js";
 import { armTool, lock, renodeBinary, repoRoot } from "../../../scripts/lib/tools.mjs";
 import { ANALOG_INPUTS, ANALOG_LIMITS, BOARD_INPUTS } from "../../web/board-state.js";
+import { checkProject } from "../../web/project-files.js";
 
 const HOST = "127.0.0.1";
 const WEB_DIR = path.join(repoRoot, "apps", "web");
@@ -112,10 +113,12 @@ async function loadExamples() {
   for (const entry of entries.filter((e) => e.isDirectory()).sort((a, b) => a.name.localeCompare(b.name))) {
     try {
       const meta = JSON.parse(await readFile(path.join(EXAMPLES_DIR, entry.name, "example.json"), "utf8"));
-      const source = await readFile(path.join(EXAMPLES_DIR, entry.name, "main.c"), "utf8");
+      // Most examples are one main.c; example.json lists the files of the others ("files"), in tab order.
+      const { files: names = ["main.c"], ...about } = meta;
+      const files = await Promise.all(names.map(async (name) => ({ name, text: (await readFile(path.join(EXAMPLES_DIR, entry.name, name), "utf8")).replace(/\r\n/g, "\n") })));
       // Optional circuit for the workspace; parsed and validated in the browser.
       const diagram = await readFile(path.join(EXAMPLES_DIR, entry.name, "diagram.json"), "utf8").catch(() => null);
-      examples.push({ ...meta, source, diagram });
+      examples.push({ ...about, files, diagram });
     } catch {
       // Directories without a manifest are not offered in the UI.
     }
@@ -389,11 +392,14 @@ async function handleApi(request, response, url) {
 
   if (request.method === "POST" && url.pathname === "/api/build") {
     const body = await readJson(request);
-    if (typeof body.source !== "string") {
-      return sendJson(response, 400, { error: "Expected { source: string }" });
+    // { files: [{ name, text }] }, or { source } for a project that is one main.c.
+    const files = body.files ?? (typeof body.source === "string" ? [{ name: "main.c", text: body.source }] : null);
+    const problem = files ? checkProject(files) : "Expected { files: [{ name, text }] } or { source: string }";
+    if (problem) {
+      return sendJson(response, 400, { error: problem });
     }
     const started = performance.now();
-    const result = await compileFirmware(body.source);
+    const result = await compileFirmware(files);
     const durationMs = Math.round(performance.now() - started);
     if (!result.ok) {
       await removeBuild(result.workDir);

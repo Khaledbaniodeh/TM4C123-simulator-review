@@ -6,7 +6,8 @@
  * A diagnostic is { file, line, column, severity, message, origin } as the
  * orchestrator reports it; `line` and `column` are null when the tool gave
  * none (linker and driver errors). Nothing here invents a location: only a
- * diagnostic in main.c with a line can be navigated to.
+ * diagnostic in a file of the project (main.c, unless told otherwise) with a
+ * line can be navigated to.
  */
 
 export const SOURCE_NAME = "main.c";
@@ -28,9 +29,9 @@ export function groupDiagnostics(diagnostics) {
   return problems;
 }
 
-/** True when the diagnostic points at a line of the editor's file. */
-export function isNavigable(diagnostic, sourceName = SOURCE_NAME) {
-  return diagnostic.file === sourceName && Number.isInteger(diagnostic.line) && diagnostic.line > 0;
+/** True when the diagnostic points at a line of one of the project's files. */
+export function isNavigable(diagnostic, sourceNames = [SOURCE_NAME]) {
+  return sourceNames.includes(diagnostic.file) && Number.isInteger(diagnostic.line) && diagnostic.line > 0;
 }
 
 /** "main.c:12:5", "main.c:15", "startup.s:7", "main.c (no line)", or "linker" / "compiler" when there is no file. */
@@ -57,14 +58,14 @@ export function summarize(problems) {
 }
 
 /**
- * Gutter marks for the editor's file: Map(line → { severity, messages }),
+ * Gutter marks for the file open in the editor: Map(line → { severity, messages }),
  * the worst severity on each line (error over warning over note).
  */
 export function lineMarks(problems, sourceName = SOURCE_NAME) {
   const rank = { error: 3, warning: 2, note: 1 };
   const marks = new Map();
   for (const diagnostic of problems.flatMap((p) => [p, ...(p.notes ?? [])])) {
-    if (!isNavigable(diagnostic, sourceName)) {
+    if (!isNavigable(diagnostic, [sourceName])) {
       continue;
     }
     const mark = marks.get(diagnostic.line) ?? { severity: "note", messages: [] };
@@ -105,16 +106,20 @@ export function problemRange(text, line, column = null) {
 
 /**
  * The next (direction 1) or previous (-1) navigable problem after the
- * editor's current line, wrapping around; null when there is none.
+ * editor's current line, through the project's files in tab order and
+ * wrapping around; null when there is none.
  */
-export function nextProblem(problems, currentLine, direction = 1, sourceName = SOURCE_NAME) {
-  const located = problems.filter((p) => isNavigable(p, sourceName));
+export function nextProblem(problems, currentLine, direction = 1, sourceName = SOURCE_NAME, sourceNames = [sourceName]) {
+  const located = problems.filter((p) => isNavigable(p, sourceNames));
   if (!located.length) {
     return null;
   }
-  const ordered = [...located].sort((a, b) => a.line - b.line || (a.column ?? 0) - (b.column ?? 0));
+  const tab = (name) => sourceNames.indexOf(name);
+  const ordered = [...located].sort((a, b) => tab(a.file) - tab(b.file) || a.line - b.line || (a.column ?? 0) - (b.column ?? 0));
+  // Negative: before the cursor's line; positive: after it.
+  const fromCursor = (p) => tab(p.file) - tab(sourceName) || p.line - currentLine;
   if (direction > 0) {
-    return ordered.find((p) => p.line > currentLine) ?? ordered[0];
+    return ordered.find((p) => fromCursor(p) > 0) ?? ordered[0];
   }
-  return [...ordered].reverse().find((p) => p.line < currentLine) ?? ordered.at(-1);
+  return [...ordered].reverse().find((p) => fromCursor(p) < 0) ?? ordered.at(-1);
 }

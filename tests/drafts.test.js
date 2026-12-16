@@ -58,6 +58,23 @@ describe("draft store", () => {
     assert.equal(serializeDiagram(read.diagram), text);
   });
 
+  it("round-trips a project of several files, and keeps the earlier format for one main.c", () => {
+    const storage = memoryStorage();
+    const store = new DraftStore(storage);
+    const files = [{ name: "main.c", text: "int main(void) { }\n" }, { name: "lcd.h", text: "" }];
+    assert.equal(store.saveFiles({ exampleId: "lab8-lcd", files }), true);
+    assert.deepEqual(new DraftStore(storage).read(parse).source, { exampleId: "lab8-lcd", files });
+    store.saveFiles({ exampleId: "a", files: [files[0]] });
+    assert.deepEqual(JSON.parse(storage.getItem(SOURCE_KEY)), { version: 1, exampleId: "a", source: files[0].text });
+    store.saveFiles({ exampleId: "a", files: null });
+    assert.deepEqual(new DraftStore(storage).read(parse).source, { exampleId: "a", source: null });
+    // A single file with another name, and a header alone, are kept too.
+    for (const name of ["blink.c", "lcd.h"]) {
+      store.saveFiles({ exampleId: null, files: [{ name, text: "x" }] });
+      assert.deepEqual(new DraftStore(storage).read(parse).source, { exampleId: null, files: [{ name, text: "x" }] });
+    }
+  });
+
   it("stores an unedited example as its id only (null source)", () => {
     const storage = memoryStorage();
     new DraftStore(storage).saveSource({ exampleId: "systick-blink", source: null });
@@ -94,6 +111,9 @@ describe("draft store", () => {
     assert.equal(parseSourceDraft(JSON.stringify({ version: 1, exampleId: 3, source: "a" })), null);
     assert.equal(parseSourceDraft(JSON.stringify({ version: 1, exampleId: "a", source: 4 })), null);
     assert.deepEqual(parseSourceDraft(JSON.stringify({ version: 1, exampleId: null, source: "" })), { exampleId: null, source: "" });
+    assert.equal(parseSourceDraft(JSON.stringify({ version: 2, exampleId: null, files: [] })), null);
+    assert.equal(parseSourceDraft(JSON.stringify({ version: 2, exampleId: null, files: [{ name: "../x.c", text: "" }] })), null);
+    assert.equal(parseSourceDraft(JSON.stringify({ version: 2, exampleId: 3, files: [{ name: "x.c", text: "" }] })), null);
   });
 
   it("reports missing storage and never claims a save", () => {

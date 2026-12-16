@@ -75,4 +75,19 @@ describe("editor diagnostics", () => {
     assert.equal(nextProblem(problems, 5, -1).line, 20, "wraps to the last");
     assert.equal(nextProblem(groupDiagnostics([linker("no line")]), 1), null);
   });
+
+  it("with several files, goes through them in tab order and marks only the open file's lines", () => {
+    const files = ["main.c", "lcd.c", "lcd.h"];
+    const inFile = (file, line) => ({ ...error(line, 1), file });
+    const problems = groupDiagnostics([inFile("lcd.h", 3), inFile("main.c", 9), inFile("lcd.c", 4), inFile("TM4C123.h", 1)]);
+    const next = (line, open, direction = 1) => { const p = nextProblem(problems, line, direction, open, files); return `${p.file}:${p.line}`; };
+    assert.equal(next(1, "main.c"), "main.c:9");
+    assert.equal(next(9, "main.c"), "lcd.c:4");
+    assert.equal(next(4, "lcd.c"), "lcd.h:3");
+    assert.equal(next(3, "lcd.h"), "main.c:9", "wraps to the first file");
+    assert.equal(next(9, "main.c", -1), "lcd.h:3", "wraps to the last file");
+    assert.equal(next(1, "lcd.h", -1), "lcd.c:4");
+    assert.deepEqual([...lineMarks(problems, "lcd.c").keys()], [4]);
+    assert.equal(isNavigable(problems.at(-1), files), false, "not a file of the project");
+  });
 });

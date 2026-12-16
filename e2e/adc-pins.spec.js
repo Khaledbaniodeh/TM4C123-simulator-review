@@ -6,6 +6,7 @@
  * the same; a broken supply wire shows "NO SOURCE"; digital pins are unchanged.
  */
 import { expect, test } from "@playwright/test";
+import { EXAMPLE_COUNT } from "./examples.js";
 
 const SIZES = [
   { width: 1024, height: 768 },
@@ -18,7 +19,7 @@ async function open(page, size = { width: 1280, height: 720 }) {
   page.on("pageerror", (error) => errors.push(error.message));
   await page.setViewportSize(size);
   await page.goto("/");
-  await expect(page.locator("#exampleSelect option")).toHaveCount(14);
+  await expect(page.locator("#exampleSelect option")).toHaveCount(EXAMPLE_COUNT);
   await page.selectOption("#exampleSelect", "adc-potentiometer");
   await expect(page.locator('.part[data-part="pot1"]')).toHaveCount(1);
   return errors;
@@ -93,7 +94,7 @@ test("after a reload the restored circuit shows its analog source at once", asyn
   await page.locator("#potPosition").fill("25");
   await expect(row(page, "PE3")).toContainText("0.825 V");
   await page.reload();
-  await expect(page.locator("#exampleSelect option")).toHaveCount(14);
+  await expect(page.locator("#exampleSelect option")).toHaveCount(EXAMPLE_COUNT);
   expect(await cells(page, "PE3")).toEqual(["PE3", "J3.9 (wired)", "0.825 V", "pot1 → AIN0 (on Run)"]);
   expect(errors).toEqual([]);
 });

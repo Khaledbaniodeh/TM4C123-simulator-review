@@ -4,6 +4,7 @@
  * Real pointer and keyboard input in the real app; screenshots per state.
  */
 import { expect, test } from "@playwright/test";
+import { EXAMPLE_COUNT } from "./examples.js";
 
 const SIZES = [
   { width: 1024, height: 768 },
@@ -17,7 +18,7 @@ async function open(page, size = { width: 1280, height: 720 }) {
   page.on("dialog", (dialog) => dialog.accept());
   await page.setViewportSize(size);
   await page.goto("/");
-  await expect(page.locator("#exampleSelect option")).toHaveCount(14);
+  await expect(page.locator("#exampleSelect option")).toHaveCount(EXAMPLE_COUNT);
   await expect(page.locator('.part[data-type="tm4c123gxl-launchpad"]')).toBeVisible();
   return errors;
 }

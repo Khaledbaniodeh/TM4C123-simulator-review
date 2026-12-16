@@ -52,7 +52,7 @@
       </label>
 
       <div class="run-controls" role="group" aria-label="Simulation controls">
-        <button id="compileButton" class="btn btn-secondary" type="button" title="Compile main.c with arm-none-eabi-gcc (Ctrl+B)" disabled>Compile</button>
+        <button id="compileButton" class="btn btn-secondary" type="button" title="Compile the code with arm-none-eabi-gcc (Ctrl+B)" disabled>Compile</button>
         <button id="runButton" class="btn btn-run" type="button" title="Compile if needed and run on the simulated TM4C123 (Ctrl+Enter)" disabled>▶ Run</button>
         <button id="pauseButton" class="btn btn-icon" type="button" aria-label="Pause" title="Pause the simulation" disabled>
           <svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M5.5 3.5v9M10.5 3.5v9" /></svg>
@@ -81,9 +81,21 @@
 
       <section id="editorPanel" class="editor-panel" aria-label="Firmware editor">
         <div class="pane-header editor-header">
-          <div class="file-tab" aria-current="page">
-            <svg class="icon file-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4 1.75h5.5L12.5 4.75v9.5H4z M9.25 1.75v3.25h3.25" /></svg>
-            <h1>main.c</h1>
+          <h1 class="visually-hidden">Firmware code</h1>
+          <div id="fileTabs" class="file-tabs" role="tablist" aria-label="Code files"></div>
+          <template id="fileTabTemplate">
+            <button class="file-tab" type="button" role="tab" aria-controls="codeEditor">
+              <svg class="icon file-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4 1.75h5.5L12.5 4.75v9.5H4z M9.25 1.75v3.25h3.25" /></svg>
+              <span></span>
+            </button>
+          </template>
+          <div class="file-actions">
+            <button id="addFileButton" class="icon-button" type="button" aria-label="Add a code file" title="Add a code file (.c or .h)">
+              <svg class="toolbar-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 3.5v9M3.5 8h9" /></svg>
+            </button>
+            <button id="removeFileButton" class="icon-button" type="button" aria-label="Remove this file" hidden>
+              <svg class="toolbar-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></svg>
+            </button>
           </div>
           <span id="editorStatus" class="build-badge">Loading…</span>
           <span id="draftStatus" class="draft-status" aria-live="polite"></span>
@@ -278,12 +290,26 @@
         </button>
       </div>
       <ol class="help-steps">
-        <li><strong>Pick an example</strong> or write your own firmware in <code>main.c</code>.</li>
-        <li><strong>Press ▶ Run.</strong> GCC compiles <code>main.c</code>; Renode runs the ELF on a simulated TM4C123.</li>
+        <li><strong>Pick an example</strong> or write your own firmware in <code>main.c</code>. The + next to the tab adds files such as <code>lcd.c</code> and <code>lcd.h</code>, or <code>main.s</code> for assembly.</li>
+        <li><strong>Press ▶ Run.</strong> GCC compiles your code; Renode runs the ELF on a simulated TM4C123.</li>
         <li><strong>Interact:</strong> hold SW1/SW2 or a button, turn a potentiometer, watch LEDs and the LCD.</li>
         <li><strong>Build circuits:</strong> <em>Add Part</em>, then drag from one pin to another to wire them, or click the pins; clicks on empty canvas in between add bends.</li>
         <li><strong>Errors</strong> open in <em>Problems</em>; click one to jump to its line (F8 for the next).</li>
       </ol>
+      <h3>Assembly from Keil (Lab 5)</h3>
+      <p>Code for Keil's assembler cannot be built here: the simulator uses GCC, and its assembler reads other directives. The instructions stay the same. Examples P and Q are the Lab 5 programs already converted; for your own code, use a file ending in <code>.s</code> and change:</p>
+      <table class="help-table">
+        <thead><tr><th scope="col">Keil</th><th scope="col">GCC</th></tr></thead>
+        <tbody>
+          <tr><td><code>; comment</code></td><td><code>@ comment</code></td></tr>
+          <tr><td><code>RED EQU 2</code></td><td><code>.equ RED, 2</code></td></tr>
+          <tr><td><code>AREA …</code>, <code>THUMB</code></td><td><code>.syntax unified</code>, <code>.text</code>, <code>.thumb</code></td></tr>
+          <tr><td><code>EXPORT __main</code></td><td><code>.global main</code></td></tr>
+          <tr><td><code>__main PROC</code></td><td><code>.thumb_func</code>, then <code>main:</code></td></tr>
+          <tr><td><code>loop</code> (a label)</td><td><code>loop:</code></td></tr>
+          <tr><td><code>ENDP</code>, <code>END</code></td><td>leave out</td></tr>
+        </tbody>
+      </table>
       <h3>Keyboard shortcuts</h3>
       <dl class="shortcut-list">
         <dt><kbd>Ctrl</kbd>+<kbd>Enter</kbd></dt><dd>Run (or resume)</dd>

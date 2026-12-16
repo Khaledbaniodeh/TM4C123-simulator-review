@@ -6,6 +6,7 @@
  * storage is reported honestly instead of pretending the work was saved.
  */
 import { expect, test } from "@playwright/test";
+import { EXAMPLE_COUNT } from "./examples.js";
 
 const DIAGRAM_KEY = "tm4c123-simulator:diagram-draft";
 const SOURCE_KEY = "tm4c123-simulator:source-draft";
@@ -20,7 +21,7 @@ async function open(page, size = { width: 1280, height: 720 }) {
 }
 
 async function ready(page) {
-  await expect(page.locator("#exampleSelect option")).toHaveCount(14);
+  await expect(page.locator("#exampleSelect option")).toHaveCount(EXAMPLE_COUNT);
   await expect(page.locator('.part[data-type="tm4c123gxl-launchpad"]')).toBeVisible();
   await expect(page.locator("#exampleSummary")).not.toBeEmpty();
 }
@@ -32,7 +33,7 @@ async function reload(page) {
 
 const exampleSource = (page, id) => page.evaluate(async (exampleId) => {
   const { examples } = await (await fetch("/api/examples")).json();
-  return examples.find((e) => e.id === exampleId).source;
+  return examples.find((e) => e.id === exampleId).files[0].text;
 }, id);
 const circuit = (page) => page.evaluate(() => window.__tm4c.serialize());
 const source = (page) => page.inputValue("#codeEditor");

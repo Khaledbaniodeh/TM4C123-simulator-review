@@ -5,6 +5,7 @@
  * are also printed as GitHub notices, with a screenshot per size.
  */
 import { expect, test } from "@playwright/test";
+import { EXAMPLE_COUNT } from "./examples.js";
 
 const SIZES = [
   { width: 1024, height: 768 },
@@ -18,7 +19,7 @@ for (const size of SIZES) {
     page.on("pageerror", (error) => errors.push(error.message));
     await page.setViewportSize(size);
     await page.goto("/");
-    await expect(page.locator("#exampleSelect option")).toHaveCount(14);
+    await expect(page.locator("#exampleSelect option")).toHaveCount(EXAMPLE_COUNT);
     await page.selectOption("#exampleSelect", "lcd1602-hello");
     await page.click("#runButton");
     await expect(page.locator("#simulationStatus")).toHaveText("Running");

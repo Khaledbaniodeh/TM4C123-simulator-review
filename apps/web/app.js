@@ -21,6 +21,7 @@ import { evaluateCircuit } from "./workspace/netlist.js";
 import { LcdSimulation, bindLcd } from "./workspace/lcd.js";
 import { describeAnalogInput, evaluateAnalog } from "./workspace/analog.js";
 import { DraftStore, browserStorage, compareWork } from "./draft-store.js";
+import { checkFiles, fileNames, projectKey } from "./project-files.js";
 import { describeLocation, groupDiagnostics, isNavigable, lineMarks, nextProblem, problemRange, summarize } from "./diagnostics.js";
 import { CATEGORIES, ConsoleLog, DEFAULT_FILTER, consoleRows } from "./console-log.js";
 import { createShell, isTyping } from "./layout.js";
@@ -73,6 +74,10 @@ const elements = {
   resetButton: $("#resetButton"),
   stopButton: $("#stopButton"),
   editor: $("#codeEditor"),
+  fileTabs: $("#fileTabs"),
+  fileTabTemplate: $("#fileTabTemplate"),
+  addFileButton: $("#addFileButton"),
+  removeFileButton: $("#removeFileButton"),
   lineNumbers: $("#lineNumbers"),
   editorHighlight: $("#editorHighlight"),
   codeHighlight: $("#codeHighlight"),
@@ -173,17 +178,21 @@ const state = {
   appliedAnalog: new Map(),
   /** Die temperature for the ADC's internal sensor (°C). */
   dieCelsius: 25,
+  /** The project's code files in tab order ({ name, text }). The open file's current text is in the editor: use currentFiles(). */
+  files: [{ name: "main.c", text: "" }],
+  /** The name of the file open in the editor. */
+  openFile: "main.c",
   /**
-   * The example the work started from: its id, unedited source, and circuit
-   * (serialized). Student edits are whatever differs from it.
+   * The example the work started from: its id, unedited code (projectKey), and
+   * circuit (serialized). Student edits are whatever differs from it.
    */
-  baseline: { exampleId: null, source: "", diagramText: serializeDiagram(createDiagram({ author: "" })) },
+  baseline: { exampleId: null, source: projectKey([{ name: "main.c", text: "" }]), diagramText: serializeDiagram(createDiagram({ author: "" })) },
   /**
    * The current circuit as loaded from a diagram file (serialized), so loading another file over it does not
    * ask; null once any other load (example switch, restore) replaces the circuit.
    */
   importedCircuit: null,
-  /** Problems of the last build (diagnostics with their notes) and the source they were reported for. */
+  /** Problems of the last build (diagnostics with their notes) and the code they were reported for (projectKey). */
   problems: { list: [], source: null },
   /** The editor line marked for the problem last navigated to: { line, severity }, or null. */
   problemLine: null,
@@ -351,7 +360,7 @@ function recordEvent(message) {
 /**
  * Lists a build's problems (errors and warnings, each followed by its notes)
  * and marks their lines in the editor gutter. `source` is the code they were
- * reported for. Text from the compiler is only ever set as text.
+ * reported for (projectKey). Text from the compiler is only ever set as text.
  */
 function showProblems(diagnostics, errorText, source = null) {
   const problems = groupDiagnostics(diagnostics);
@@ -371,9 +380,9 @@ function showProblems(diagnostics, errorText, source = null) {
   updateLineNumbers();
 }
 
-/** One row of the Problems list: a button that goes to the code when the problem has a line in main.c. */
+/** One row of the Problems list: a button that goes to the code when the problem has a line in one of the project's files. */
 function problemRow(diagnostic, note = false) {
-  const navigable = isNavigable(diagnostic);
+  const navigable = isNavigable(diagnostic, state.files.map((file) => file.name));
   const row = document.createElement(navigable ? "button" : "div");
   row.className = `problem-row ${diagnostic.severity}${note ? " note" : ""}${navigable ? "" : " no-location"}`;
   if (navigable) {
@@ -397,8 +406,12 @@ function problemRow(diagnostic, note = false) {
   return row;
 }
 
-/** Selects the problem's code (the identifier or symbol at its column), marks its line, and scrolls it into view. */
+/** Opens the problem's file, selects its code (the identifier or symbol at its column), marks its line, and scrolls it into view. */
 function goToProblem(diagnostic) {
+  if (!state.files.some((file) => file.name === diagnostic.file)) {
+    return; // removed since that build
+  }
+  openFile(diagnostic.file);
   const { start, end, line } = problemRange(elements.editor.value, diagnostic.line, diagnostic.column);
   elements.editor.focus();
   elements.editor.setSelectionRange(start, end);
@@ -473,6 +486,102 @@ function workspaceMessage(text, level = "info") {
 }
 
 // ---------------------------------------------------------------------------
+// Code files
+// ---------------------------------------------------------------------------
+
+/** Where the student was in each file not open now: name -> { start, end, scrollTop, scrollLeft }. */
+const fileViews = new Map();
+
+/** The project's files as they are now. */
+function currentFiles() {
+  return state.files.map((file) => (file.name === state.openFile ? { name: file.name, text: elements.editor.value } : file));
+}
+
+/** Replaces the project (an example, or restored work) and opens its first file. */
+function setFiles(files) {
+  state.files = files.map(({ name, text }) => ({ name, text }));
+  fileViews.clear();
+  showFile(state.files[0].name);
+}
+
+/** Opens another file of the project; the open one keeps its edits, selection, and scroll position. */
+function openFile(name) {
+  if (name === state.openFile) {
+    return;
+  }
+  const { selectionStart: start, selectionEnd: end, scrollTop, scrollLeft } = elements.editor;
+  fileViews.set(state.openFile, { start, end, scrollTop, scrollLeft });
+  state.files = currentFiles();
+  showFile(name);
+}
+
+/** Puts a file of `state.files` in the editor. */
+function showFile(name) {
+  state.openFile = name;
+  const { editor } = elements;
+  const view = fileViews.get(name) ?? { start: 0, end: 0, scrollTop: 0, scrollLeft: 0 };
+  editor.value = state.files.find((file) => file.name === name).text;
+  editor.setAttribute("aria-label", `Firmware source code (${name})`);
+  markProblemLine(null);
+  updateLineNumbers();
+  editor.setSelectionRange(view.start, view.end);
+  editor.scrollTop = view.scrollTop;
+  editor.scrollLeft = view.scrollLeft;
+  updateCursorPosition();
+  renderFileTabs();
+}
+
+function renderFileTabs() {
+  elements.fileTabs.replaceChildren(...state.files.map(({ name }) => {
+    const tab = elements.fileTabTemplate.content.firstElementChild.cloneNode(true);
+    const open = name === state.openFile;
+    tab.dataset.file = name;
+    tab.setAttribute("aria-selected", String(open));
+    tab.tabIndex = open ? 0 : -1;
+    tab.querySelector("span").textContent = name;
+    return tab;
+  }));
+  elements.fileTabs.querySelector("[aria-selected=true]").scrollIntoView({ block: "nearest", inline: "nearest" });
+  elements.removeFileButton.hidden = state.files.length < 2;
+  elements.removeFileButton.title = `Remove ${state.openFile} from the project`;
+}
+
+/** After files were added or removed: the code counts as edited, like typing. */
+function filesChanged() {
+  updateEditorStatus();
+  saveSourceDraft();
+  elements.editor.focus();
+}
+
+function addFile() {
+  const ask = "Name of the new file (.c, .h or .s), for example lcd.c:";
+  let name = window.prompt(ask, "")?.trim();
+  while (name) {
+    const files = [...currentFiles(), { name, text: "" }];
+    const problem = checkFiles(files);
+    if (!problem) {
+      state.files = files;
+      openFile(name);
+      filesChanged();
+      return;
+    }
+    name = window.prompt(`${problem}\n\n${ask}`, name)?.trim();
+  }
+}
+
+function removeOpenFile() {
+  const name = state.openFile;
+  if (elements.editor.value.trim() && !window.confirm(`Remove ${name} from the project?\n\nIts code is deleted and this cannot be undone.`)) {
+    return;
+  }
+  const index = state.files.findIndex((file) => file.name === name);
+  state.files = state.files.filter((file) => file.name !== name);
+  fileViews.delete(name);
+  showFile(state.files[Math.max(0, index - 1)].name);
+  filesChanged();
+}
+
+// ---------------------------------------------------------------------------
 // Editor
 // ---------------------------------------------------------------------------
 
@@ -484,8 +593,8 @@ function workspaceMessage(text, level = "info") {
 function updateLineNumbers() {
   renderCodeColours();
   const count = elements.editor.value.split("\n").length;
-  const marks = lineMarks(state.problems.list);
-  const stale = state.problems.source !== null && state.problems.source !== elements.editor.value;
+  const marks = lineMarks(state.problems.list, state.openFile);
+  const stale = state.problems.source !== null && state.problems.source !== projectKey(currentFiles());
   const fragment = document.createDocumentFragment();
   for (let line = 1; line <= count; line++) {
     const mark = marks.get(line);
@@ -508,7 +617,7 @@ function updateLineNumbers() {
  * (c-highlight.js), kept at the same scroll position.
  */
 function renderCodeColours() {
-  elements.codeHighlight.innerHTML = highlightHtml(elements.editor.value);
+  elements.codeHighlight.innerHTML = highlightHtml(elements.editor.value, state.openFile);
   syncCodeColours();
 }
 
@@ -523,11 +632,11 @@ function updateCursorPosition() {
 }
 
 function buildIsCurrent() {
-  return state.build !== null && state.build.source === elements.editor.value;
+  return state.build !== null && state.build.source === projectKey(currentFiles());
 }
 
 function updateEditorStatus() {
-  const failed = state.problems.source === elements.editor.value && state.problems.list.some((p) => p.severity === "error");
+  const failed = state.problems.source === projectKey(currentFiles()) && state.problems.list.some((p) => p.severity === "error");
   let status = "pending";
   if (state.busy === "compiling") {
     elements.editorStatus.textContent = "Compiling…";
@@ -834,24 +943,24 @@ function syncExternalDrives() {
 const DRAFT_STATUS = {
   saved: {
     text: "Saved in this browser",
-    title: "Your main.c and circuit are kept in this browser's local storage and restored when the page reloads. " +
+    title: "Your code and circuit are kept in this browser's local storage and restored when the page reloads. " +
       "This is not a backup: clearing site data or using another browser loses them. Save downloads the circuit as diagram.json.",
   },
   failed: {
     text: "Not saved: browser storage full or blocked",
     title: "Your latest changes are not stored and will be lost on reload. Keep a copy: Save downloads the circuit " +
-      "(diagram.json); copy main.c into a file.",
+      "(diagram.json); copy your code into a file.",
   },
   unavailable: {
     text: "Not saved: browser storage unavailable",
     title: "This browser does not allow local storage here, so your work will be lost on reload. Keep a copy: Save " +
-      "downloads the circuit (diagram.json); copy main.c into a file.",
+      "downloads the circuit (diagram.json); copy your code into a file.",
   },
   idle: { text: "", title: "" },
 };
 
 function currentWork() {
-  return { source: elements.editor.value, diagramText: serializeDiagram(history.diagram) };
+  return { source: projectKey(currentFiles()), diagramText: serializeDiagram(history.diagram) };
 }
 
 function saveCircuitDraft() {
@@ -860,10 +969,11 @@ function saveCircuitDraft() {
 }
 
 function saveSourceDraft() {
-  const edited = elements.editor.value !== state.baseline.source;
+  const files = currentFiles();
+  const edited = projectKey(files) !== state.baseline.source;
   // Before the examples arrive, keep the restored draft's example.
   const exampleId = state.baseline.exampleId ?? restored.source?.exampleId ?? null;
-  drafts.saveSource({ exampleId, source: edited ? elements.editor.value : null });
+  drafts.saveFiles({ exampleId, files: edited ? files : null });
   renderDraftStatus();
 }
 
@@ -877,7 +987,7 @@ function renderDraftStatus() {
   if ((status === "failed" || status === "unavailable") && !draftWarningShown) {
     draftWarningShown = true;
     const reason = status === "failed" ? `Browser storage refused the draft (${drafts.lastError?.name ?? "error"})` : "Browser storage is unavailable";
-    log(`${reason}: your code and circuit are not saved and will be lost on reload. Save downloads the circuit; copy main.c into a file.`, "warning", undefined, { category: "workspace" });
+    log(`${reason}: your code and circuit are not saved and will be lost on reload. Save downloads the circuit; copy your code into a file.`, "warning", undefined, { category: "workspace" });
   } else if (status === "saved") {
     draftWarningShown = false;
   }
@@ -937,7 +1047,7 @@ function importDiagramFile(text, name) {
     return;
   }
   if (circuitAtRisk() && !window.confirm(
-    `Load "${name}"?\n\nThis replaces your current circuit and clears its undo history. Your main.c is not changed.` +
+    `Load "${name}"?\n\nThis replaces your current circuit and clears its undo history. Your ${fileNames(state.files)} ${state.files.length > 1 ? "are" : "is"} not changed.` +
       "\n\nChoose Cancel to keep your circuit (Save downloads it as diagram.json first).",
   )) {
     workspaceMessage(`Kept your circuit; ${name} was not loaded.`);
@@ -1455,12 +1565,13 @@ async function api(path, options = {}) {
 }
 
 async function compile() {
-  const source = elements.editor.value;
+  const files = currentFiles();
+  const source = projectKey(files);
   state.busy = "compiling";
   render();
-  log("Compiling main.c with arm-none-eabi-gcc…", "info", undefined, { category: "build" });
+  log(`Compiling ${fileNames(files)} with arm-none-eabi-gcc…`, "info", undefined, { category: "build" });
   try {
-    const result = await api("/api/build", { body: { source } });
+    const result = await api("/api/build", { body: { files } });
     showProblems(result.diagnostics ?? [], result.ok ? null : result.error, source);
     if (!result.ok) {
       state.build = null;
@@ -1469,9 +1580,10 @@ async function compile() {
       log(`Build failed: ${result.error}${summary ? ` (${summary}; see Problems)` : ""}`, "error", undefined, { category: "build", details: compilerOutput(result.log) });
       selectConsoleTab("problems");
       // Show where the first error is, without taking focus from the button that was used.
-      const first = state.problems.list.find((p) => p.severity === "error" && isNavigable(p));
-      if (first && elements.editor.value === source) {
-        const { line } = problemRange(source, first.line, first.column);
+      const first = state.problems.list.find((p) => p.severity === "error" && isNavigable(p, files.map((file) => file.name)));
+      if (first && projectKey(currentFiles()) === source) {
+        openFile(first.file);
+        const { line } = problemRange(elements.editor.value, first.line, first.column);
         scrollEditorToLine(line);
         markProblemLine({ line, severity: "error" });
       }
@@ -1767,12 +1879,6 @@ function setAboutExpanded(expanded) {
   elements.aboutToggle.setAttribute("aria-expanded", String(expanded));
 }
 
-function setSource(text) {
-  elements.editor.value = text;
-  updateLineNumbers();
-  updateCursorPosition();
-}
-
 /** Replaces the code and circuit with the example's own (callers confirm first). */
 function loadExample(id) {
   const example = state.examples.find((e) => e.id === id);
@@ -1780,10 +1886,10 @@ function loadExample(id) {
     return;
   }
   showExample(example);
-  setSource(example.source);
+  setFiles(example.files);
   showProblems([], null);
   loadDiagramText(exampleCircuitText(example), `the "${example.title}" circuit`);
-  state.baseline = { exampleId: example.id, source: example.source, diagramText: serializeDiagram(history.diagram) };
+  state.baseline = { exampleId: example.id, source: projectKey(example.files), diagramText: serializeDiagram(history.diagram) };
   saveSourceDraft();
   render();
 }
@@ -1799,7 +1905,7 @@ function restoreWork() {
   if (!example) {
     return;
   }
-  const keepSource = draft?.source != null || elements.editor.value !== "";
+  const keepSource = restoredFiles(draft) !== null || elements.editor.value !== "";
   const keepCircuit = restored.diagram !== null;
   if (!keepSource && !keepCircuit) {
     loadExample(example.id);
@@ -1807,20 +1913,25 @@ function restoreWork() {
   }
   showExample(example);
   if (!keepSource) {
-    setSource(example.source);
+    setFiles(example.files);
   }
   if (!keepCircuit) {
     loadDiagramText(exampleCircuitText(example), `the "${example.title}" circuit`);
   }
-  state.baseline = { exampleId: example.id, source: example.source, diagramText: exampleCircuitText(example) };
+  state.baseline = { exampleId: example.id, source: projectKey(example.files), diagramText: exampleCircuitText(example) };
   saveSourceDraft();
   const changes = compareWork(currentWork(), state.baseline);
-  const what = [changes.source && "main.c", changes.circuit && "circuit"].filter(Boolean).join(" and ");
+  const what = [changes.source && fileNames(state.files), changes.circuit && "circuit"].filter(Boolean).join(" and ");
   if (what) {
     workspaceMessage(`Restored your ${what} from this browser (example "${example.title}").`);
     log(`Restored your edited ${what} from this browser's local storage (started from example "${example.title}").`, "success", undefined, { category: "workspace" });
   }
   render();
+}
+
+/** The edited files of a source draft (see draft-store.js), or null when it has none. */
+function restoredFiles(draft) {
+  return draft?.files ?? (draft?.source != null ? [{ name: "main.c", text: draft.source }] : null);
 }
 
 /** Asks before an example switch would replace edited code or circuit; true = go ahead. */
@@ -1829,7 +1940,7 @@ function confirmExampleSwitch(id) {
   if (!changes.source && !changes.circuit) {
     return true;
   }
-  const what = changes.source && changes.circuit ? "your edited main.c and circuit" : changes.source ? "your edited main.c" : "your circuit changes";
+  const what = changes.source && changes.circuit ? `your edited ${fileNames(state.files)} and circuit` : changes.source ? `your edited ${fileNames(state.files)}` : "your circuit changes";
   const title = state.examples.find((e) => e.id === id)?.title ?? id;
   return window.confirm(
     `Load example "${title}"?\n\nThis replaces ${what} with the example's code and circuit, and cannot be undone.` +
@@ -1907,13 +2018,32 @@ elements.editor.addEventListener("keydown", (event) => {
     elements.editor.dispatchEvent(new Event("input"));
   } else if (event.key === "F8") {
     // Next problem (Shift+F8: previous), from the cursor's line, wrapping around.
-    const target = nextProblem(state.problems.list, cursorLine(), event.shiftKey ? -1 : 1);
+    const target = nextProblem(state.problems.list, cursorLine(), event.shiftKey ? -1 : 1, state.openFile, state.files.map((file) => file.name));
     if (target) {
       event.preventDefault();
       goToProblem(target);
     }
   }
 });
+
+elements.fileTabs.addEventListener("click", (event) => {
+  const tab = event.target.closest(".file-tab");
+  if (tab) {
+    openFile(tab.dataset.file);
+  }
+});
+elements.fileTabs.addEventListener("keydown", (event) => {
+  const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+  if (step) {
+    event.preventDefault();
+    event.stopPropagation(); // the arrow keys also move a selected part
+    const index = state.files.findIndex((file) => file.name === state.openFile);
+    openFile(state.files[(index + step + state.files.length) % state.files.length].name);
+    elements.fileTabs.querySelector("[aria-selected=true]").focus();
+  }
+});
+elements.addFileButton.addEventListener("click", addFile);
+elements.removeFileButton.addEventListener("click", removeOpenFile);
 
 elements.compileButton.addEventListener("click", () => {
   shell.finishRunHint();
@@ -2081,12 +2211,9 @@ window.__tm4c = Object.freeze({
 
 // Restore the student's source before anything else runs, so the asynchronous
 // example load can tell it apart from an empty editor and keep it.
-if (restored.source?.source != null) {
-  elements.editor.value = restored.source.source;
-}
+setFiles(restoredFiles(restored.source) ?? state.files);
 if (restored.unreadable.length) {
   log(`A saved ${restored.unreadable.join(" and ")} draft could not be read; it was set aside and the example is shown instead.`, "warning", undefined, { category: "workspace" });
 }
 renderDraftStatus();
-updateLineNumbers();
 initialize();

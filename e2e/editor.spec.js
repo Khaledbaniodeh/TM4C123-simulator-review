@@ -5,6 +5,7 @@
  */
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
+import { EXAMPLE_COUNT } from "./examples.js";
 
 const anchor = (page, partId, pin) => page.locator(`.pin-anchor[data-part="${partId}"][data-pin="${pin}"]`);
 
@@ -22,7 +23,7 @@ async function openWorkspace(page) {
     }
   });
   await page.goto("/");
-  await expect(page.locator("#exampleSelect option")).toHaveCount(14);
+  await expect(page.locator("#exampleSelect option")).toHaveCount(EXAMPLE_COUNT);
   await expect(page.locator('.part[data-type="tm4c123gxl-launchpad"]')).toBeVisible();
   return errors;
 }

@@ -12,6 +12,7 @@
  */
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
+import { EXAMPLE_COUNT } from "./examples.js";
 
 const G = 9.6;
 const SIZES = [
@@ -26,7 +27,7 @@ async function open(page, size) {
   page.on("dialog", (dialog) => dialog.accept());
   await page.setViewportSize(size);
   await page.goto("/");
-  await expect(page.locator("#exampleSelect option")).toHaveCount(14);
+  await expect(page.locator("#exampleSelect option")).toHaveCount(EXAMPLE_COUNT);
   return errors;
 }
 
@@ -176,7 +177,7 @@ for (const size of SIZES) {
     expect(saved).toBe(serialized);
     expect(JSON.parse(saved).connections.filter((c) => c[0].startsWith("led2") || c[1].startsWith("led2"))).toHaveLength(2);
     await page.reload();
-    await expect(page.locator("#exampleSelect option")).toHaveCount(14);
+    await expect(page.locator("#exampleSelect option")).toHaveCount(EXAMPLE_COUNT);
     await expect(page.locator(".wire")).toHaveCount(7);
     expect(await page.evaluate(() => window.__tm4c.serialize())).toBe(saved);
     expect(await page.inputValue("#codeEditor")).toBe(source);

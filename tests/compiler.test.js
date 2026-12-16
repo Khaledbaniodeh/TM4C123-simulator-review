@@ -8,6 +8,7 @@ import { describe, it } from "node:test";
 import { compileFirmware, LIMITS, parseDiagnostics, removeBuild } from "../apps/orchestrator/src/compiler.js";
 import { armTool } from "../scripts/lib/tools.mjs";
 import { run } from "../apps/orchestrator/src/compiler.js";
+import { MAX_FILES, checkFileName, checkProject, fileNames, projectKey } from "../apps/web/project-files.js";
 import { exampleSource, fixtureSource } from "./helpers.js";
 
 const FLASH_END = 0x40000;
@@ -101,6 +102,94 @@ describe("compiler runner", () => {
     assert.equal(result.ok, false);
     assert.equal(result.workDir, null);
     assert.match(result.error, /limit/);
+  });
+
+  it("counts the size of all files together", async () => {
+    const half = `/*${"x".repeat(LIMITS.maxSourceBytes / 2)}*/`;
+    const result = await compileFirmware([{ name: "main.c", text: half }, { name: "lcd.c", text: half }]);
+    assert.equal(result.ok, false);
+    assert.match(result.error, /limit/);
+  });
+
+  describe("projects of several files", () => {
+    const HEADER = "#ifndef LED_H\n#define LED_H\nvoid led_on(void);\n#endif\n";
+    const compileFiles = async (files, check) => {
+      const result = await compileFirmware(Object.entries(files).map(([name, text]) => ({ name, text })));
+      try {
+        await check(result);
+      } finally {
+        await removeBuild(result.workDir);
+      }
+    };
+
+    it("compiles every .c file and finds the headers next to them", async () => {
+      await compileFiles({
+        "main.c": '#include "led.h"\nint main(void)\n{\n    led_on();\n    for (;;) { }\n}\n',
+        "led.c": '#include "TM4C123.h"\n#include "led.h"\nvoid led_on(void) { GPIOF->DATA |= 2; }\n',
+        "led.h": HEADER,
+      }, (result) => {
+        assert.equal(result.ok, true, result.log);
+        assert.deepEqual(result.diagnostics, []);
+        assert.ok(result.elf.symbolTable.led_on);
+        assert.notEqual(result.elf.symbols.SystemInit, null, "the device header in any file links SystemInit");
+      });
+    });
+
+    it("reports an error in the file and line where it is", async () => {
+      await compileFiles({
+        "main.c": '#include "led.h"\nint main(void)\n{\n    for (;;) { }\n}\n',
+        "led.c": '#include "led.h"\nvoid led_on(void)\n{\n    missing = 1;\n}\n',
+        "led.h": HEADER,
+      }, (result) => {
+        assert.equal(result.ok, false);
+        const error = result.diagnostics.find((d) => d.severity === "error");
+        assert.deepEqual([error.file, error.line, error.column], ["led.c", 4, 5]);
+        assert.ok(!result.log.includes(result.workDir), "no build directory in the log");
+      });
+      await compileFiles({ "main.c": '#include "led.h"\nint main(void) { for (;;) { } }\n', "led.h": "static void led_on(void)\n{\n    missing = 1;\n}\n" }, (result) => {
+        const error = result.diagnostics.find((d) => d.severity === "error");
+        assert.deepEqual([error?.file, error?.line], ["led.h", 3], result.log);
+      });
+    });
+
+    it("says which two files define the same name", async () => {
+      await compileFiles({
+        "main.c": "int count = 1;\nvoid led_on(void) { }\nint main(void)\n{\n    led_on();\n    for (;;) { }\n}\n",
+        "led.c": "\nint count = 2;\n\nvoid led_on(void) { }\n",
+      }, (result) => {
+        assert.equal(result.ok, false);
+        const at = (d) => [d.file, d.severity, d.message.replace(/[`']/g, "'").replace(/ \(in function .*\)$/, "")];
+        const found = result.diagnostics.map(at);
+        for (const name of ["led_on", "count"]) {
+          const index = found.findIndex(([, , message]) => message === `multiple definition of '${name}'`);
+          assert.ok(index >= 0, `${name}: ${result.log}`);
+          assert.deepEqual([found[index][0], found[index][1], ...found[index + 1]], ["led.c", "error", "main.c", "note", "first defined here"]);
+        }
+        const twice = result.diagnostics.find((d) => /multiple definition of .led_on/.test(d.message));
+        assert.equal(twice.line, 4, result.log);
+      });
+    });
+  });
+
+  it("accepts only file names that are safe to write and to pass to the compiler", () => {
+    for (const name of ["main.c", "lcd.h", "my_lcd-2.c", "_x.h"]) {
+      assert.equal(checkFileName(name), null, name);
+    }
+    for (const name of ["", ".c", "-o.c", "../main.c", "a/b.c", "a\\b.c", "a b.c", "main.cpp", "main.C", "main", "main.c\n", "@main.c", "con.c", `${"x".repeat(41)}.c`, null, 7]) {
+      assert.match(checkFileName(name), /File names need/, String(name));
+    }
+    assert.match(checkFileName("tm4c123.h"), /provided by the simulator/);
+    assert.match(checkFileName("startup_TM4C123.s"), /provided by the simulator/);
+    assert.equal(checkProject([file("main.s")]), null);
+    const file = (name) => ({ name, text: "" });
+    assert.equal(checkProject([file("main.c"), file("lcd.h")]), null);
+    assert.match(checkProject([file("lcd.c"), file("LCD.c")]), /two files named LCD\.c/);
+    assert.match(checkProject([file("lcd.h")]), /no \.c or \.s file/);
+    assert.match(checkProject([{ name: "main.c" }]), /no text/);
+    assert.match(checkProject(Array.from({ length: MAX_FILES + 1 }, (_, i) => file(`f${i}.c`))), /the limit is/);
+    assert.equal(fileNames([file("main.c")]), "main.c");
+    assert.equal(fileNames([file("main.c"), file("lcd.c"), file("lcd.h")]), "main.c, lcd.c and lcd.h");
+    assert.notEqual(projectKey([file("a.c"), file("b.c")]), projectKey([file("b.c"), file("a.c")]));
   });
 
   it("removes the temporary build directory", async () => {

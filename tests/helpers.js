@@ -14,11 +14,17 @@ export async function exampleSource(id) {
   return readFile(path.join(repoRoot, "examples", id, "main.c"), "utf8");
 }
 
+/** The files of an example ({ name, text }), in the order example.json lists them. */
+export async function exampleFiles(id) {
+  const { files = ["main.c"] } = JSON.parse(await readFile(path.join(repoRoot, "examples", id, "example.json"), "utf8"));
+  return Promise.all(files.map(async (name) => ({ name, text: (await readFile(path.join(repoRoot, "examples", id, name), "utf8")).replace(/\r\n/g, "\n") })));
+}
+
 export async function fixtureSource(name) {
   return readFile(path.join(repoRoot, "tests", "fixtures", "firmware", name), "utf8");
 }
 
-/** Compiles source, asserting success, and returns the build result. */
+/** Compiles a main.c text or a list of files, asserting success, and returns the build result. */
 export async function build(source) {
   const result = await compileFirmware(source);
   if (!result.ok) {

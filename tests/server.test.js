@@ -87,10 +87,11 @@ describe("orchestrator API", { timeout: 300_000 }, () => {
     assert.match(await page.text(), /<title>TM4C123 Simulator<\/title>/);
     const { examples } = await (await fetch(`${base}/api/examples`)).json();
     const ids = examples.map((example) => example.id);
-    for (const id of ["gpiof-red-led", "gpiof-led-off", "gpiof-blink", "sw1-red-led", "switch-interrupts", "systick-blink", "timer1a-prescaled", "three-timers", "lab-gpio-interrupts", "lab-systick-timer", "lcd1602-hello", "adc-potentiometer", "adc-temperature"]) {
+    for (const id of ["gpiof-red-led", "gpiof-led-off", "gpiof-blink", "sw1-red-led", "switch-interrupts", "systick-blink", "timer1a-prescaled", "three-timers", "lab-gpio-interrupts", "lab-systick-timer", "lcd1602-hello", "adc-potentiometer", "adc-temperature", "lab8-lcd"]) {
       assert.ok(ids.includes(id), `missing example ${id}`);
     }
-    assert.ok(examples.every((example) => example.source.includes("int main(void)")));
+    assert.ok(examples.every((example) => example.files[0].name === "main.c" && example.files[0].text.includes("int main(void)")));
+    assert.deepEqual(examples.find((example) => example.id === "lab8-lcd").files.map((file) => file.name), ["main.c", "lcd.c", "lcd.h"]);
   });
 
   it("rejects cross-origin API requests", async () => {
@@ -104,6 +105,28 @@ describe("orchestrator API", { timeout: 300_000 }, () => {
     assert.equal(body.ok, false);
     assert.equal(body.buildId, undefined);
     assert.ok(body.diagnostics.some((d) => d.severity === "error" && d.file === "main.c"));
+  });
+
+  it("builds a project of several files, and refuses one it cannot build safely", async () => {
+    const { examples } = await (await fetch(`${base}/api/examples`)).json();
+    const { files } = examples.find((example) => example.id === "lab8-lcd");
+    const built = await post("/api/build", { files });
+    assert.equal(built.status, 200);
+    assert.equal(built.body.ok, true, built.body.log);
+    assert.deepEqual(built.body.diagnostics, []);
+    for (const [refused, reason] of [
+      [[{ name: "../main.c", text: "" }], /File names need/],
+      [[{ name: "-o.c", text: "" }], /File names need/],
+      [[...files, { name: "TM4C123.h", text: "" }], /provided by the simulator/],
+      [[{ name: "lcd.h", text: "" }], /no \.c file/],
+      [[], /at least one file/],
+      ["main.c", /at least one file/],
+    ]) {
+      const { status, body } = await post("/api/build", { files: refused });
+      assert.equal(status, 400, JSON.stringify(refused));
+      assert.match(body.error, reason);
+    }
+    assert.equal((await post("/api/build", {})).status, 400);
   });
 
   it("builds, runs, streams PF1 HIGH, resets, and stops", async () => {

@@ -13,8 +13,8 @@ The orchestrator (`npm start`) is a **single-user development tool**:
 |---|---|
 | Binds to `127.0.0.1` only; refuses other `HOST` values | ✅ |
 | Same-origin / Host-header check on the API (DNS-rebinding defense) | ✅ |
-| Compiler: fixed argument vector, no shell, user text never in argv | ✅ |
-| Source-size limit (64 KB), compile timeout (30 s), ELF-size limit (1 MB) | ✅ |
+| Compiler: fixed argument vector, no shell; user text never in argv, file names only after a strict check (letters, digits, `_`, `-`, then `.c` or `.h`) | ✅ |
+| Source-size limit (64 KB for all files, at most 16 files), compile timeout (30 s), ELF-size limit (1 MB) | ✅ |
 | Private temporary build/session directories, removed afterwards | ✅ |
 | Execution: virtual-time limit (600 s) and wall-time limit (30 min) per session | ✅ |
 | Network isolation for compiler and Renode | ❌ Not implemented |

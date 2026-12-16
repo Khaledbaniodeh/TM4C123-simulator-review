@@ -7,6 +7,7 @@
  * never ask. Load is used from the keyboard (Enter and Space) throughout.
  */
 import { expect, test } from "@playwright/test";
+import { EXAMPLE_COUNT } from "./examples.js";
 
 const DIAGRAM_KEY = "tm4c123-simulator:diagram-draft";
 const SOURCE_KEY = "tm4c123-simulator:source-draft";
@@ -26,7 +27,7 @@ async function open(page) {
   page.on("pageerror", (error) => errors.push(error.message));
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto("/");
-  await expect(page.locator("#exampleSelect option")).toHaveCount(14);
+  await expect(page.locator("#exampleSelect option")).toHaveCount(EXAMPLE_COUNT);
   await expect(page.locator("#exampleSummary")).not.toBeEmpty();
   return errors;
 }
@@ -116,7 +117,7 @@ test("Confirm loads the file: draft updated, main.c unchanged, reload restores i
   expect(await page.evaluate(() => window.__tm4c.serialize())).toBe(after.circuit);
 
   await page.reload();
-  await expect(page.locator("#exampleSelect option")).toHaveCount(14);
+  await expect(page.locator("#exampleSelect option")).toHaveCount(EXAMPLE_COUNT);
   await expect(page.locator('.part[data-part="led9"]')).toHaveCount(1);
   expect(await page.evaluate(() => window.__tm4c.serialize())).toBe(after.circuit);
   expect(await page.inputValue("#codeEditor")).toBe(before.source);
