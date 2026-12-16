@@ -5,6 +5,7 @@
  * sizes with a screenshot each.
  */
 import { expect, test } from "@playwright/test";
+import { EXAMPLE_COUNT } from "./examples.js";
 
 const SIZES = [
   { width: 1024, height: 768 },
@@ -19,7 +20,7 @@ for (const size of SIZES) {
     page.on("pageerror", (error) => errors.push(error.message));
     await page.setViewportSize(size);
     await page.goto("/");
-    await expect(page.locator("#exampleSelect option")).toHaveCount(14);
+    await expect(page.locator("#exampleSelect option")).toHaveCount(EXAMPLE_COUNT);
     await page.selectOption("#exampleSelect", "external-led-button");
     await expect(page.locator('.part[data-part="led1"]')).toHaveCount(1);
     const original = await page.evaluate(() => window.__tm4c.serialize());

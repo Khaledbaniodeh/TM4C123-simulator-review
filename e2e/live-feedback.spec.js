@@ -7,6 +7,7 @@
  * simulation; and the status hint matches the wiring gesture (click vs drag).
  */
 import { expect, test } from "@playwright/test";
+import { EXAMPLE_COUNT } from "./examples.js";
 
 const GRID = 9.6;
 
@@ -15,7 +16,7 @@ async function open(page, size = { width: 1280, height: 720 }) {
   page.on("pageerror", (error) => errors.push(error.message));
   await page.setViewportSize(size);
   await page.goto("/");
-  await expect(page.locator("#exampleSelect option")).toHaveCount(14);
+  await expect(page.locator("#exampleSelect option")).toHaveCount(EXAMPLE_COUNT);
   await page.getByRole("button", { name: /Part/ }).click();
   await page.locator('.library-item[data-type="led"]').click();
   await expect(page.locator('.part[data-part="led1"]')).toHaveCount(1);

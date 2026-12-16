@@ -8,13 +8,14 @@
  * certain; the stop itself reaches the real server at once.
  */
 import { expect, test } from "@playwright/test";
+import { EXAMPLE_COUNT } from "./examples.js";
 
 test("Run right after Stop starts the new session, even while the old Stop is still being answered", async ({ page }) => {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto("/");
-  await expect(page.locator("#exampleSelect option")).toHaveCount(14);
+  await expect(page.locator("#exampleSelect option")).toHaveCount(EXAMPLE_COUNT);
   await expect(page.locator("#exampleSelect")).toHaveValue("gpiof-red-led");
 
   await page.click("#runButton");

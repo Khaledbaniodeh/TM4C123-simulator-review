@@ -11,6 +11,7 @@
  */
 import { writeFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
+import { EXAMPLE_COUNT } from "./examples.js";
 
 const G = 9.6;
 const SIZES = [
@@ -46,7 +47,7 @@ async function open(page, size = { width: 1280, height: 720 }) {
   page.on("dialog", (dialog) => dialog.accept()); // an example replacing a test circuit
   await page.setViewportSize(size);
   await page.goto("/");
-  await expect(page.locator("#exampleSelect option")).toHaveCount(14);
+  await expect(page.locator("#exampleSelect option")).toHaveCount(EXAMPLE_COUNT);
   return errors;
 }
 

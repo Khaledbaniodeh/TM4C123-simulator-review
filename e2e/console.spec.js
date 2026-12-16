@@ -7,6 +7,7 @@
  * bounded however long the simulation runs.
  */
 import { expect, test } from "@playwright/test";
+import { EXAMPLE_COUNT } from "./examples.js";
 
 const SIZES = [
   { width: 1024, height: 768 },
@@ -21,7 +22,7 @@ async function open(page, size = { width: 1280, height: 720 }) {
   page.on("dialog", (dialog) => dialog.accept());
   await page.setViewportSize(size);
   await page.goto("/");
-  await expect(page.locator("#exampleSelect option")).toHaveCount(14);
+  await expect(page.locator("#exampleSelect option")).toHaveCount(EXAMPLE_COUNT);
   return errors;
 }
 

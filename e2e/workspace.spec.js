@@ -3,10 +3,11 @@
  * PF1 as reported by the Renode GPIO model, for firmware compiled on demand.
  */
 import { expect, test } from "@playwright/test";
+import { EXAMPLE_COUNT } from "./examples.js";
 
 async function runExample(page, id) {
   await page.goto("/");
-  await expect(page.locator("#exampleSelect option")).toHaveCount(14);
+  await expect(page.locator("#exampleSelect option")).toHaveCount(EXAMPLE_COUNT);
   await page.selectOption("#exampleSelect", id);
   await page.click("#runButton");
   await expect(page.locator("#simulationStatus")).toHaveText("Running");
@@ -65,7 +66,7 @@ test("D: holding SW1 lights the LED through polling firmware", async ({ page }) 
 
 test("edited source invalidates the build, and compile errors are reported", async ({ page }) => {
   await page.goto("/");
-  await expect(page.locator("#exampleSelect option")).toHaveCount(14);
+  await expect(page.locator("#exampleSelect option")).toHaveCount(EXAMPLE_COUNT);
   await page.click("#compileButton");
   await expect(page.locator("#editorStatus")).toHaveText("Built");
 

@@ -6,6 +6,7 @@
  * Findings are recorded, not asserted; only the flow itself must work.
  */
 import { expect, test } from "@playwright/test";
+import { EXAMPLE_COUNT } from "./examples.js";
 
 const anchor = (page, partId, pin) => page.locator(`.pin-anchor[data-part="${partId}"][data-pin="${pin}"]`);
 const shot = (page, name) => page.screenshot({ path: `test-results/review-${name}.png` });
@@ -16,7 +17,7 @@ async function open(page, size) {
   page.on("pageerror", (error) => errors.push(error.message));
   await page.setViewportSize(size);
   await page.goto("/");
-  await expect(page.locator("#exampleSelect option")).toHaveCount(14);
+  await expect(page.locator("#exampleSelect option")).toHaveCount(EXAMPLE_COUNT);
   await expect(page.locator('.part[data-type="tm4c123gxl-launchpad"]')).toBeVisible();
   return errors;
 }
@@ -138,7 +139,7 @@ test("recovery: invalid diagram, example switch, reload", async ({ page }) => {
   const partsBefore = await page.locator(".part").count();
   await page.fill("#codeEditor", "/* reload test */\n");
   await page.reload();
-  await expect(page.locator("#exampleSelect option")).toHaveCount(14);
+  await expect(page.locator("#exampleSelect option")).toHaveCount(EXAMPLE_COUNT);
   await expect(page.locator('.part[data-type="tm4c123gxl-launchpad"]')).toBeVisible();
   notice("after reload", {
     partsBefore,

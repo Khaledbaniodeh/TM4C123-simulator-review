@@ -6,6 +6,7 @@
  * firmware) and saves a screenshot per state and size.
  */
 import { expect, test } from "@playwright/test";
+import { EXAMPLE_COUNT } from "./examples.js";
 
 const SIZES = [
   { width: 1024, height: 768 },
@@ -19,7 +20,7 @@ async function open(page, size = { width: 1280, height: 720 }) {
   page.on("dialog", (dialog) => dialog.accept());
   await page.setViewportSize(size);
   await page.goto("/");
-  await expect(page.locator("#exampleSelect option")).toHaveCount(14);
+  await expect(page.locator("#exampleSelect option")).toHaveCount(EXAMPLE_COUNT);
   await expect(page.locator('.part[data-type="tm4c123gxl-launchpad"]')).toBeVisible();
   return errors;
 }
@@ -114,7 +115,7 @@ test("the code | circuit split follows the splitter (pointer and keys) and is re
 
   // Kept across a reload; a double-click restores the default.
   await page.reload();
-  await expect(page.locator("#exampleSelect option")).toHaveCount(14);
+  await expect(page.locator("#exampleSelect option")).toHaveCount(EXAMPLE_COUNT);
   await expect(splitter).toHaveAttribute("aria-valuenow", String(value - 2));
   await splitter.dblclick();
   await expect(splitter).toHaveAttribute("aria-valuenow", "34");
@@ -149,13 +150,13 @@ test("the inspector starts closed; a selected part opens it once the press is ov
   await expect(page.locator("#selectionPanel")).toContainText("btn1");
   await expect(panel).toHaveAttribute("data-inspector", "closed");
   await page.reload();
-  await expect(page.locator("#exampleSelect option")).toHaveCount(14);
+  await expect(page.locator("#exampleSelect option")).toHaveCount(EXAMPLE_COUNT);
   await expect(panel).toHaveAttribute("data-inspector", "closed");
   // Opened by the user: open after a reload.
   await page.locator("#inspectorToggle").click();
   await expect(panel).toHaveAttribute("data-inspector", "open");
   await page.reload();
-  await expect(page.locator("#exampleSelect option")).toHaveCount(14);
+  await expect(page.locator("#exampleSelect option")).toHaveCount(EXAMPLE_COUNT);
   await expect(panel).toHaveAttribute("data-inspector", "open");
   expect(errors).toEqual([]);
 });
@@ -198,7 +199,7 @@ test("help, shortcuts, and the first-run pointer to Run", async ({ page }) => {
 
   // Not shown again after a reload.
   await page.reload();
-  await expect(page.locator("#exampleSelect option")).toHaveCount(14);
+  await expect(page.locator("#exampleSelect option")).toHaveCount(EXAMPLE_COUNT);
   await expect(hint).toBeHidden();
   expect(errors).toEqual([]);
 });

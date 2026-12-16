@@ -6,6 +6,7 @@
  */
 import { writeFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
+import { EXAMPLE_COUNT } from "./examples.js";
 
 const SIZES = [
   { width: 1024, height: 768 },
@@ -19,7 +20,7 @@ async function open(page, size = { width: 1280, height: 720 }) {
   page.on("pageerror", (error) => errors.push(error.message));
   await page.setViewportSize(size);
   await page.goto("/");
-  await expect(page.locator("#exampleSelect option")).toHaveCount(14);
+  await expect(page.locator("#exampleSelect option")).toHaveCount(EXAMPLE_COUNT);
   await expect(page.locator('.part[data-type="tm4c123gxl-launchpad"]')).toBeVisible();
   return errors;
 }
@@ -160,7 +161,7 @@ test("11: work survives a reload, and loading a file asks before replacing a cir
   await page.locator('.library-item[data-type="led"]').click();
   await page.locator("#circuitCanvas").press("Escape");
   await page.reload();
-  await expect(page.locator("#exampleSelect option")).toHaveCount(14);
+  await expect(page.locator("#exampleSelect option")).toHaveCount(EXAMPLE_COUNT);
   await expect(page.locator("#workspaceMessage")).toContainText("Restored your main.c and circuit from this browser");
   await expect(page.locator('.part[data-part="led1"]')).toHaveCount(1);
   expect(await page.inputValue("#codeEditor")).toContain("/* my change */");
