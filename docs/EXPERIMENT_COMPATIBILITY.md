@@ -111,6 +111,7 @@ Native ARMASM input is **not implemented and not claimed**.
 | SS3 interrupt handler (`ADC0SS3_Handler` IRQ 17, `ADC1SS3_Handler` IRQ 51) | ✅ N on ADC1; the ADC0 line uses the same code path |
 | 12-bit result, 0–3.3 V input from a virtual potentiometer | ✅ M + Playwright: the workspace knob drives PE3 |
 | Internal temperature sensor (`SSCTL3.TS0`) | ✅ N: die temperature set in the workspace (select U1) |
+| Timer-triggered conversion for lab work 1 (`EMUX` = 0x5, `TIMER0->CTL` `TAOTE`) | ✅ One conversion per time-out, 1 s apart; 0.75 V reads 931 and `temp` 25 °C (tested with the lab's register settings) |
 | ADC1 / AIN1 (PE2) for Task 2 | ✅ ADC1 and every AIN pin are modeled; N exercises ADC1, PE2 has no dedicated test |
 | Hardware averaging, sample rate | 🟡 Affect conversion time; implemented, not yet tested |
 

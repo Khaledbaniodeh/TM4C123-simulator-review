@@ -64,6 +64,19 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
         /// <summary>Raised with the new frequency (Hz) whenever the system clock changes.</summary>
         public event Action<long> SystemClockChanged;
 
+        /// <summary>
+        /// Raised when a timer with its ADC trigger output enabled
+        /// (GPTMCTL.TAOTE / TBOTE) times out. The MCU ORs the outputs of all
+        /// timers into one trigger for both ADCs; it passes through this
+        /// class because timers and ADCs already share it.
+        /// </summary>
+        public event Action TimerAdcTrigger;
+
+        public void RaiseTimerAdcTrigger()
+        {
+            TimerAdcTrigger?.Invoke();
+        }
+
         public bool IsGpioClockEnabled(int port)
         {
             return (EffectiveGpioClocks & (1u << port)) != 0;

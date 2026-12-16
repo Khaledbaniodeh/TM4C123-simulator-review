@@ -15,7 +15,7 @@ import { describeAnalogInput, evaluateAnalog, potPosition } from "../apps/web/wo
 import { parseDiagram } from "../apps/web/workspace/diagram.js";
 import { CATALOG } from "../apps/web/workspace/parts.js";
 import { repoRoot } from "../scripts/lib/tools.mjs";
-import { MS, exampleSource, pinChanges, withFirmware } from "./helpers.js";
+import { MS, exampleSource, fixtureSource, pinChanges, withFirmware } from "./helpers.js";
 
 const expectedCode = (volts) => Math.min(4095, Math.round((volts / 3.3) * 4095));
 
@@ -235,13 +235,87 @@ describe("execution: Experiment 9 ADC", { timeout: 900_000 }, () => {
 
   it("unmodeled triggers and differential sampling are reported", async () => {
     const source = (await exampleSource("adc-potentiometer"))
-      .replace("ADC0->EMUX &= ~0xF000u;", "ADC0->EMUX = 0x5000u; /* timer trigger */")
+      .replace("ADC0->EMUX &= ~0xF000u;", "ADC0->EMUX = 0x4000u; /* GPIO trigger */")
       .replace("ADC0->SSCTL3 = (1u << 2) | (1u << 1);", "ADC0->SSCTL3 = (1u << 2) | (1u << 1) | (1u << 0);");
     await withFirmware(source, async (session) => {
       await session.runFor(5n * MS);
       const features = session.events.filter((e) => e.type === "unsupported-feature" && e.peripheral === "ADC0").map((e) => e.feature);
       assert.ok(features.includes("trigger"), JSON.stringify(features));
       assert.ok(features.includes("differential"), JSON.stringify(features));
+    });
+  });
+
+  it("Lab 9 lab work 1: TIMER0A starts one conversion per second, without software", async () => {
+    await withFirmware(await fixtureSource("adc-timer-trigger.c"), async (session, { elf }) => {
+      const float = new DataView(new ArrayBuffer(4));
+      const temp = async () => {
+        float.setUint32(0, await read(session, elf, "temp"));
+        return float.getFloat32(0);
+      };
+      const conversions = () => session.events.filter((e) => e.type === "adc-sequence-complete");
+      await session.setAnalogInput("PE3", 0.75); // TMP36 at 25 C
+      await session.runFor(990n * MS);
+      assert.equal(conversions().length, 0, "nothing converts before the timer fires");
+      assert.equal(await read(session, elf, "conversions"), 0);
+
+      await session.runFor(20n * MS);
+      assert.equal(await read(session, elf, "conversions"), 1);
+      assert.equal(await read(session, elf, "adc_value"), 931, "the code the lab sheet gives for 25 C");
+      assert.ok(Math.abs((await temp()) - 25) < 0.1, `temp ${await temp()}`);
+
+      await session.setAnalogInput("PE3", 0.82); // 32 C: read at the next time-out, not before
+      await session.runFor(900n * MS);
+      assert.equal(await read(session, elf, "adc_value"), 931);
+      await session.runFor(2_100n * MS);
+      assert.ok(Math.abs((await temp()) - 32) < 0.1, `temp ${await temp()}`);
+
+      assertClean(session.events);
+      assert.ok(conversions().every((e) => e.trigger === "timer" && e.peripheral === "ADC0" && e.sequencer === 3));
+      const times = conversions().map((e) => Number(e.virtualTimeNs) / 1e6);
+      assert.equal(times.length, 4);
+      console.log(`::notice title=Timer-triggered conversions (simulated ms)::${times.map((t) => t.toFixed(3)).join(", ")}`);
+      for (const [index, time] of times.slice(1).entries()) {
+        assert.ok(Math.abs(time - times[index] - 1_000) < 0.2, `conversions at ${times.join(", ")} ms`);
+      }
+      assert.equal(session.events.filter((e) => e.type === "interrupt-line-changed" && e.peripheral === "TIMER0A").length, 0, "the timer needs no interrupt of its own");
+    });
+  });
+
+  it("the timer trigger needs both TAOTE in the timer and 0x5 in ADCEMUX, and a one-shot timer fires it once", async () => {
+    const source = await fixtureSource("adc-timer-trigger.c");
+    const fast = source.replace("50000000 - 1", "500000 - 1"); // 10 ms
+    for (const [firmware, expected] of [
+      [fast, 9],
+      [fast.replace("(1 << 5) | (1 << 0);            // TAOTE", "(1 << 0);            // TAOTE"), 0],
+      [fast.replace("| 0x5000;", "| 0x0000;"), 0],
+      [fast.replace("TIMER0->TAMR = 0x2;", "TIMER0->TAMR = 0x1;"), 1],
+    ]) {
+      assert.ok(expected === 9 || firmware !== fast);
+      await withFirmware(firmware, async (session, { elf }) => {
+        await session.setAnalogInput("PE3", 0.75);
+        await session.runFor(95n * MS);
+        assert.equal(await read(session, elf, "conversions"), expected);
+        assertClean(session.events);
+      });
+    }
+  });
+
+  it("timer B in 16-bit mode triggers ADC1 as well", async () => {
+    const source = (await fixtureSource("adc-timer-trigger.c"))
+      .replaceAll("ADC0", "ADC1")
+      .replace("SYSCTL->RCGCADC |= (1 << 0);", "SYSCTL->RCGCADC |= (1 << 1);")
+      .replace("(SYSCTL->PRADC & (1 << 0))", "(SYSCTL->PRADC & (1 << 1))")
+      .replace("TIMER0->CFG = 0; ", "TIMER0->CFG = 4; ")
+      .replace("TIMER0->TAMR = 0x2;", "TIMER0->TBMR = 0x2;")
+      .replace("TIMER0->TAILR = 50000000 - 1;", "TIMER0->TBILR = 50000 - 1;")
+      .replace("(1 << 5) | (1 << 0);            // TAOTE", "(1 << 13) | (1 << 8);            // TBOTE");
+    await withFirmware(source, async (session, { elf }) => {
+      await session.setAnalogInput("PE3", 0.75);
+      await session.runFor(10n * MS); // 1 ms per time-out
+      const count = await read(session, elf, "conversions");
+      assert.ok(count >= 9 && count <= 10, `${count} conversions in 10 ms`);
+      assert.ok(session.events.filter((e) => e.type === "adc-sequence-complete").every((e) => e.peripheral === "ADC1" && e.trigger === "timer"));
+      assertClean(session.events);
     });
   });
 

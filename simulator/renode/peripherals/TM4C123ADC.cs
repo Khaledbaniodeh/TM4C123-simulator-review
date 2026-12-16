@@ -10,7 +10,8 @@
 //     precise bus fault, as for GPIO and the timers.
 //   - Sample sequencers SS0-SS3 (8/4/4/1 steps, FIFO depth 8/4/4/1):
 //     ACTSS, SSMUXn, SSCTLn (END, IE, TS), SSFIFOn, SSFSTATn, processor
-//     trigger (PSSI) and continuous trigger (EMUX = 0xF).
+//     trigger (PSSI), timer trigger (EMUX = 0x5, from GPTMCTL TAOTE/TBOTE of
+//     any timer) and continuous trigger (EMUX = 0xF).
 //   - Conversion time from ADCPC (125/250/500 ksps, 1 Msps) and hardware
 //     averaging (ADCSAC), in emulation virtual time.
 //   - RIS / IM / ISC interrupts on one NVIC line per sequencer; OSTAT/USTAT
@@ -26,9 +27,8 @@
 // Both keep their values across an MCU reset.
 //
 // Not modeled (reported as `unsupported-feature`, never silently accepted):
-// differential sampling, digital comparators, external VREF, triggers other
-// than processor/always (comparator, GPIO, timer, PWM), GSYNC/SYNCWAIT,
-// sample phase control, uDMA. Noise and INL/DNL are not modeled: a constant
+// differential sampling, digital comparators, external VREF, comparator, GPIO
+// and PWM triggers, GSYNC/SYNCWAIT, sample phase control, uDMA. Noise and INL/DNL are not modeled: a constant
 // input gives a constant code.
 //
 using System;
@@ -71,6 +71,7 @@ namespace Antmicro.Renode.Peripherals.Analog
             {
                 inputMillivolts[channel] = -1; // not connected
             }
+            systemControl.TimerAdcTrigger += OnTimerTrigger;
             Reset();
         }
 
@@ -332,6 +333,18 @@ namespace Antmicro.Renode.Peripherals.Analog
             return (emux >> (4 * sequencer)) & 0xF;
         }
 
+        /// <summary>Starts the enabled sequencers whose ADCEMUX trigger is a timer.</summary>
+        private void OnTimerTrigger()
+        {
+            foreach(var sequencer in sequencers)
+            {
+                if((actss & (1u << sequencer.Index)) != 0 && TriggerOf(sequencer.Index) == TriggerTimer)
+                {
+                    sequencer.Trigger("timer");
+                }
+            }
+        }
+
         private void CheckTriggers()
         {
             for(var index = 0; index < 4; index++)
@@ -343,9 +356,9 @@ namespace Antmicro.Renode.Peripherals.Analog
         private void CheckTrigger(int index)
         {
             var trigger = TriggerOf(index);
-            if((actss & (1u << index)) != 0 && trigger != TriggerProcessor && trigger != TriggerAlways)
+            if((actss & (1u << index)) != 0 && trigger != TriggerProcessor && trigger != TriggerTimer && trigger != TriggerAlways)
             {
-                ReportUnsupportedFeature("trigger", $"ADCEMUX trigger 0x{trigger:X} for SS{index} (comparator, GPIO, timer, or PWM) is not modeled; use the processor (PSSI) or always trigger");
+                ReportUnsupportedFeature("trigger", $"ADCEMUX trigger 0x{trigger:X} for SS{index} (comparator, GPIO, or PWM) is not modeled; use the processor (PSSI), timer, or always trigger");
             }
         }
 
@@ -426,7 +439,7 @@ namespace Antmicro.Renode.Peripherals.Analog
                 ris |= 1u << sequencer.Index;
                 UpdateInterrupts();
             }
-            if(trigger == "processor" || !sequencer.ReportedAlways)
+            if(trigger != "always" || !sequencer.ReportedAlways)
             {
                 sequencer.ReportedAlways |= trigger == "always";
                 TM4C123EventSink.Emit(machine, "adc-sequence-complete",
@@ -739,6 +752,7 @@ namespace Antmicro.Renode.Peripherals.Analog
         private const uint PssiGsync = 1u << 31;
         private const uint PssiSyncwait = 1u << 27;
         private const uint TriggerProcessor = 0x0;
+        private const uint TriggerTimer = 0x5;
         private const uint TriggerAlways = 0xF;
         private const uint CtlDifferential = 1u << 0;
         private const uint CtlEnd = 1u << 1;
