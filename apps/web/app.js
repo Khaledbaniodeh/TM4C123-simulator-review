@@ -501,7 +501,10 @@ function currentFiles() {
 function setFiles(files) {
   state.files = files.map(({ name, text }) => ({ name, text }));
   fileViews.clear();
-  showFile(state.files[0].name);
+  // Loaded code starts with the cursor at its end and the top of the file in view.
+  const [{ name: first, text }] = state.files;
+  fileViews.set(first, { start: text.length, end: text.length, scrollTop: 0, scrollLeft: 0 });
+  showFile(first);
 }
 
 /** Opens another file of the project; the open one keeps its edits, selection, and scroll position. */
