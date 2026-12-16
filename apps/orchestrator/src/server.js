@@ -30,11 +30,22 @@ const WEB_DIR = path.join(repoRoot, "apps", "web");
 const EXAMPLES_DIR = path.join(repoRoot, "examples");
 
 /**
- * Virtual time advanced per scheduling step. Each step costs a few Monitor
- * round trips (~18 ms each measured on Windows), so larger steps run closer
- * to real time; 50 ms keeps switch input latency acceptable.
+ * Virtual time advanced per scheduling step, adapted to the firmware. Inputs
+ * (switches, potentiometers) and output events wait for the running step, so
+ * a step should be short in real time: firmware that polls a register runs at
+ * ~0.01x real time, where 50 ms of virtual time take ~5 s. Each step costs a
+ * few Monitor round trips (~18 ms each measured on Windows), so firmware that
+ * keeps up with real time gets the longest step.
  */
-const STEP_NS = 50_000_000n;
+const STEP_NS = Object.freeze({ min: 500_000n, max: 50_000_000n, grain: 100_000n });
+const STEP_WALL_MS = 150;
+
+/** The next step: as much virtual time as should take STEP_WALL_MS, at most twice the last step. */
+export function nextStepNs(stepNs, wallMs) {
+  const fitting = BigInt(Math.floor(Number(stepNs) * Math.min(2, STEP_WALL_MS / Math.max(wallMs, 1))));
+  const whole = (fitting / STEP_NS.grain) * STEP_NS.grain;
+  return whole < STEP_NS.min ? STEP_NS.min : whole > STEP_NS.max ? STEP_NS.max : whole;
+}
 const MAX_BODY_BYTES = 128 * 1024;
 const MAX_BUILDS = 4;
 
@@ -206,9 +217,11 @@ class ActiveSimulation {
     const loop = async () => {
       const wallStart = performance.now();
       const virtualStart = this.session.virtualTimeNs;
+      let step = STEP_NS.min;
       while (this.state === "running") {
+        const stepStart = performance.now();
         try {
-          await this.session.runFor(STEP_NS);
+          await this.session.runFor(step);
         } catch (error) {
           if (this.state === "running") {
             this.state = "error";
@@ -216,6 +229,7 @@ class ActiveSimulation {
           }
           return;
         }
+        step = nextStepNs(step, performance.now() - stepStart);
         // Real-time pacing: never let virtual time get ahead of wall time.
         const virtualElapsedMs = Number(this.session.virtualTimeNs - virtualStart) / 1e6;
         const wallElapsedMs = performance.now() - wallStart;

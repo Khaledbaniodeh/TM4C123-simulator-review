@@ -46,6 +46,17 @@ Findings:
    No setting is a net improvement: removing the warm-up costs more in steady
    state and in startup. The default runtime is kept.
 
+## Input latency
+
+Switches, potentiometers and output events wait for the server's running
+step. With a fixed step of 50 ms of virtual time, firmware that polls the ADC
+(Experiment 9, example 1, ~0.01x real time) took ~5 s per step, so turning
+the knob changed the LED after 10.2 s and 10.1 s on the hosted preview. The
+step now adapts to the firmware, so that it takes about 150 ms of real time
+(0.5 to 50 ms of virtual time); virtual-time results do not change. CI reports
+the measured knob-to-LED time as the annotation *Lab 9 knob to LED*
+(`tests/server.test.js`).
+
 ## Guidance
 
 - Firmware that waits with interrupts and `WFI` (e.g. `SysTick_Config` plus
