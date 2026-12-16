@@ -90,7 +90,7 @@ describe("orchestrator API", { timeout: 300_000 }, () => {
     for (const id of ["gpiof-red-led", "gpiof-led-off", "gpiof-blink", "sw1-red-led", "switch-interrupts", "systick-blink", "timer1a-prescaled", "three-timers", "lab-gpio-interrupts", "lab-systick-timer", "lcd1602-hello", "adc-potentiometer", "adc-temperature", "lab8-lcd"]) {
       assert.ok(ids.includes(id), `missing example ${id}`);
     }
-    assert.ok(examples.every((example) => example.files[0].name === "main.c" && example.files[0].text.includes("int main(void)")));
+    assert.ok(examples.every((example) => /^main\.[cs]$/.test(example.files[0].name) && /\bmain\b/.test(example.files[0].text)));
     assert.deepEqual(examples.find((example) => example.id === "lab8-lcd").files.map((file) => file.name), ["main.c", "lcd.c", "lcd.h"]);
   });
 
@@ -118,7 +118,7 @@ describe("orchestrator API", { timeout: 300_000 }, () => {
       [[{ name: "../main.c", text: "" }], /File names need/],
       [[{ name: "-o.c", text: "" }], /File names need/],
       [[...files, { name: "TM4C123.h", text: "" }], /provided by the simulator/],
-      [[{ name: "lcd.h", text: "" }], /no \.c file/],
+      [[{ name: "lcd.h", text: "" }], /no \.c or \.s file/],
       [[], /at least one file/],
       ["main.c", /at least one file/],
     ]) {

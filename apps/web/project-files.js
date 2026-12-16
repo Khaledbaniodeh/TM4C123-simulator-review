@@ -60,7 +60,7 @@ export function checkProject(files) {
 }
 
 /** Lines only Keil's assembler (ARMASM) has: AREA name, ... / EXPORT name / ENDP, or a name followed by PROC or EQU. */
-const KEIL_LINE = /^(?:[ \t]+(?:AREA[ \t]+\S|EXPORT[ \t]+\w|ENDP\b)|\w+[ \t]+(?:PROC\b|EQU[ \t]+\S))/;
+const KEIL_LINE = /^(?:[ \t]+(?:AREA[ \t]+\S|EXPORT[ \t]+\w|ENDP\b)|(?!struct\b|union\b|enum\b)\w+[ \t]+(?:PROC\s*(?:;|$)|EQU[ \t]+[^\s=]))/;
 
 /** The first line (counted from 1) that is written for Keil's assembler, or null. Meant for code that did not build. */
 export function keilAssemblyLine(text) {
