@@ -3,6 +3,7 @@
  * page says so where it can be seen, and stays usable.
  */
 import { expect, test } from "@playwright/test";
+import { EXAMPLE_COUNT } from "./examples.js";
 
 const WAITS_FOR_UART0 = `#include "TM4C123.h"
 int main(void)
@@ -18,7 +19,7 @@ test("a program that waits for UART0: the page says it is not supported, Stop wo
   page.on("dialog", (dialog) => dialog.accept()); // choosing an example replaces the edited code
   const status = page.locator("#simulationStatus");
   await page.goto("/");
-  await expect(page.locator("#exampleSelect option")).toHaveCount(14);
+  await expect(page.locator("#exampleSelect option")).toHaveCount(EXAMPLE_COUNT);
   await page.fill("#codeEditor", WAITS_FOR_UART0);
   await page.click("#runButton");
   await expect(status).toHaveText("Running");

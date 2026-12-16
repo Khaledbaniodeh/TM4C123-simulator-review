@@ -4,6 +4,7 @@
  * runs after it.
  */
 import { expect, test } from "@playwright/test";
+import { EXAMPLE_COUNT } from "./examples.js";
 
 const TOGGLE_WITHOUT_DELAY = `#include "TM4C123.h"
 int main(void)
@@ -20,7 +21,7 @@ test("an LED toggled without a delay: the page says why, stays usable, and stops
   page.on("dialog", (dialog) => dialog.accept()); // choosing an example replaces the edited code
   const status = page.locator("#simulationStatus");
   await page.goto("/");
-  await expect(page.locator("#exampleSelect option")).toHaveCount(14);
+  await expect(page.locator("#exampleSelect option")).toHaveCount(EXAMPLE_COUNT);
   await page.fill("#codeEditor", TOGGLE_WITHOUT_DELAY);
   await page.click("#runButton");
   await expect(status).toHaveText("Running");

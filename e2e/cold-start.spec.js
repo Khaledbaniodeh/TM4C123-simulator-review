@@ -3,6 +3,7 @@
  * page's files for a moment. The editor and the board must load without a manual refresh.
  */
 import { expect, test } from "@playwright/test";
+import { EXAMPLE_COUNT } from "./examples.js";
 
 const ASLEEP = {
   status: 503,
@@ -22,7 +23,7 @@ async function asleepFor(page, url, count) {
 }
 
 async function expectLoaded(page) {
-  await expect(page.locator("#exampleSelect option")).toHaveCount(14);
+  await expect(page.locator("#exampleSelect option")).toHaveCount(EXAMPLE_COUNT);
   await expect(page.locator('.part[data-type="tm4c123gxl-launchpad"]')).toBeVisible();
   await expect(page.locator("#codeEditor")).toHaveValue(/int main\(void\)/);
   await expect(page.locator("#runButton")).toBeEnabled();

@@ -210,10 +210,10 @@ for (const entry of await readdir(path.join(root, "examples"), { withFileTypes: 
   }
 }
 assert.deepEqual(examples.map((e) => e.id).sort(), expectedIds.sort(), "the container offers the checkout's examples");
-const sources = Object.fromEntries(examples.map((e) => [e.id, e.source]));
+const files = Object.fromEntries(examples.map((e) => [e.id, e.files]));
 const compileMs = [];
 for (const example of examples) {
-  const build = await post("/api/build", { source: example.source });
+  const build = await post("/api/build", { files: example.files });
   assert.equal(build.ok, true, `${example.id}: ${build.error ?? ""}`);
   assert.equal(build.elf.machine, "ARM", `${example.id} must be an ARM ELF`);
   compileMs.push(build.durationMs);
@@ -235,15 +235,15 @@ ok("a compile error comes back as a GCC diagnostic with its line", `line ${diagn
 if (publicDomain) {
   const internalHost = "10.250.0.7:8080";
   const allowed = await send("POST", "/api/build", {
-    body: { source: sources["gpiof-red-led"] }, headers: { host: internalHost, origin: `https://${publicDomain}` },
+    body: { files: files["gpiof-red-led"] }, headers: { host: internalHost, origin: `https://${publicDomain}` },
   });
   assert.equal(allowed.status, 200, `a page from https://${publicDomain} must be accepted: ${allowed.text}`);
   assert.equal(JSON.parse(allowed.text).ok, true);
   assert.equal((await send("POST", "/api/build", {
-    body: { source: sources["gpiof-red-led"] }, headers: { host: internalHost, origin: "https://attacker.example" },
+    body: { files: files["gpiof-red-led"] }, headers: { host: internalHost, origin: "https://attacker.example" },
   })).status, 403);
   assert.equal((await send("POST", "/api/build", {
-    body: { source: sources["gpiof-red-led"] }, headers: { host: internalHost, origin: `http://${publicDomain}` },
+    body: { files: files["gpiof-red-led"] }, headers: { host: internalHost, origin: `http://${publicDomain}` },
   })).status, 403);
   ok("with a rewritten Host, only https://RAILWAY_PUBLIC_DOMAIN is accepted as the origin");
 }
@@ -252,7 +252,7 @@ if (publicDomain) {
 // 5. Real Renode sessions over the proxied event stream
 // ---------------------------------------------------------------------------
 async function startSession(id, autoRun = true) {
-  const build = await post("/api/build", { source: sources[id] });
+  const build = await post("/api/build", { files: files[id] });
   assert.equal(build.ok, true);
   const { sessionId } = await post("/api/sessions", { buildId: build.buildId, autoRun });
   return { sessionId, stream: await openEvents(sessionId) };
