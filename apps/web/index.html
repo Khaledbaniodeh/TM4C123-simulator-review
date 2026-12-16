@@ -10,6 +10,24 @@
   <meta name="application-name" content="TM4C123 Simulator">
   <title>TM4C123 Simulator</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23b5121b'/%3E%3Ctext x='16' y='21' font-family='sans-serif' font-size='13' font-weight='700' fill='white' text-anchor='middle'%3EM4%3C/text%3E%3C/svg%3E">
+  <script>
+    // A hosted preview that is waking from sleep can still answer 503 for one of the files below, and the page would
+    // then stay on "Loading…" for good. Load it again until they all arrive, up to 10 times in a row.
+    {
+      const key = "tm4c123-simulator:reloads";
+      let failed = false;
+      addEventListener("error", ({ target }) => {
+        const file = target.getAttribute?.("src") ?? target.getAttribute?.("href");
+        const tries = Number(sessionStorage.getItem(key));
+        if (!failed && file?.startsWith("./") && tries < 10) {
+          failed = true;
+          sessionStorage.setItem(key, tries + 1);
+          setTimeout(() => location.reload(), 1000);
+        }
+      }, true);
+      addEventListener("load", () => failed || sessionStorage.removeItem(key));
+    }
+  </script>
   <link rel="stylesheet" href="./styles.css">
   <link rel="stylesheet" href="./workspace/workspace.css">
   <link rel="stylesheet" href="./board/launchpad.css">

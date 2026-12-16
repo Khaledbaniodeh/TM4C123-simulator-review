@@ -1436,11 +1436,17 @@ function flashPart(id) {
 // ---------------------------------------------------------------------------
 
 async function api(path, options = {}) {
-  const response = await fetch(path, {
+  const request = () => fetch(path, {
     method: options.body === undefined ? "GET" : "POST",
     headers: options.body === undefined ? {} : { "content-type": "application/json" },
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
   });
+  let response = await request();
+  // A hosted preview can still answer 503 for a moment while it wakes from sleep (see index.html); reads are repeated.
+  for (let tries = 0; response.status === 503 && options.body === undefined && tries < 10; tries++) {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    response = await request();
+  }
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
     throw new Error(body.error ?? `${response.status} ${response.statusText}`);

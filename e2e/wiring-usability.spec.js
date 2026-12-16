@@ -309,6 +309,27 @@ test("the circuit's shortcuts work right after toolbar actions, without taking f
   expect(errors).toEqual([]);
 });
 
+test("at 1366 px the Run hint gives the circuit's tools free as soon as the circuit is used", async ({ page }) => {
+  const errors = await open(page, { width: 1366, height: 650 });
+  const hint = page.locator("#runHint");
+  await expect(hint).toBeVisible();
+  await page.getByRole("button", { name: /Part/ }).click();
+  await expect(hint).toBeHidden();
+  await page.locator('.library-item[data-type="led"]').click();
+  // Nothing lies over any tool of the circuit's toolbar, and all of them are on screen.
+  const covered = await page.evaluate(() => [...document.querySelectorAll(".simulator-toolbar button")].filter((button) => {
+    const r = button.getBoundingClientRect();
+    const top = document.elementsFromPoint(r.x + r.width / 2, r.y + r.height / 2)[0];
+    return r.width === 0 || r.right > innerWidth || !button.contains(top);
+  }).map((button) => button.getAttribute("aria-label") ?? button.textContent.trim()));
+  expect(covered).toEqual([]);
+  await page.screenshot({ path: "test-results/wiring-toolbar-1366x650.png" });
+  // It points to Run again on the next visit, until the firmware has been compiled or run once.
+  await page.reload();
+  await expect(hint).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 /** WCAG contrast ratio of two [r, g, b] colours. */
 function contrast(a, b) {
   const luminance = (rgb) => {

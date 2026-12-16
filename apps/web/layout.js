@@ -210,6 +210,8 @@ export function createShell(dom, storage, { onRunHintDone, resizeCanvas = (chang
     }
   }
   dom.runHint.hidden = Boolean(prefs.ranOnce);
+  // It can cover circuit tools in a narrow window, so working on the circuit hides it (until the next visit).
+  dom.simulatorPanel.addEventListener("pointerdown", () => { dom.runHint.hidden = true; }, { capture: true, once: true });
   requestAnimationFrame(placeRunHint);
   window.addEventListener("resize", placeRunHint);
 
