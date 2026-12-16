@@ -287,7 +287,7 @@ Lab coverage for Experiments 5–10:
 - **Not compared with physical hardware.** Behavior is implemented from public datasheet
   descriptions and verified by tests, not against a real LaunchPad. Simulation results are
   not a substitute for testing on hardware.
-- **Approximate timing.** One instruction per clock at the configured system clock; not
+- **Approximate timing.** About 1.5 clocks per instruction at the configured system clock; not
   cycle-accurate. Interrupt + `WFI` firmware runs at about real time, but firmware that
   busy-polls a register runs at about 0.07–0.13× real time in CI, and interactive runs
   measured 0.1–0.8× on Windows ([`docs/PERFORMANCE.md`](docs/PERFORMANCE.md)). The UI
@@ -318,7 +318,7 @@ These are the questions that matter most:
    Which reference programs or measurements would you trust for that comparison: register
    reset values, fault behavior on unclocked or reserved accesses, timer periods, interrupt
    latency?
-3. **Accuracy.** Timing is one instruction per clock, not cycle-accurate. Where does this
+3. **Accuracy.** Timing is about 1.5 clocks per instruction, not cycle-accurate. Where does this
    approximation mislead a learner? Examples: flash wait states, interrupt latency, GPTM
    synchronization. Which silicon details are wrong or missing in
    [`docs/PERIPHERAL_MODELS.md`](docs/PERIPHERAL_MODELS.md)?

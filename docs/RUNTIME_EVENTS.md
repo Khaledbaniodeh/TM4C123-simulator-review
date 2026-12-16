@@ -24,8 +24,8 @@ CPU fault registers ──Renode Monitor──▶ orchestrator
 | `virtualTimeNs` | string | Emulation virtual time in nanoseconds (decimal string, 64-bit safe) |
 
 Timestamps are synchronized at translation-block boundaries, so two writes a
-few instructions apart can share a timestamp. At the configured 16 MIPS one
-instruction is 62.5 ns.
+few instructions apart can share a timestamp. At the configured 11 MIPS one
+instruction is about 91 ns.
 
 ## Model event types
 

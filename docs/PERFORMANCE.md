@@ -22,7 +22,9 @@ Measurement only: no simulator change was made (decision D-034).
 
 All workloads executed exactly the instruction count their virtual time
 implies (10,000,000 instructions per 200 ms at 50 MIPS), so virtual time is
-unaffected; only wall time differs. Monitor round trip: ~1.5 ms median.
+unaffected; only wall time differs. These figures predate D-036: at about 1.5
+clocks per instruction the same virtual time runs a third fewer instructions
+(33 MIPS at 50 MHz), so busy-polling code needs about a third less wall time. Monitor round trip: ~1.5 ms median.
 
 Findings:
 
