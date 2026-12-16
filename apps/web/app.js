@@ -220,7 +220,7 @@ const consoleView = { filter: { ...DEFAULT_FILTER, levels: new Set(DEFAULT_FILTE
 function log(message, level = "info", virtualTimeNs, options = {}) {
   consoleLog.add({ level, message, time: virtualTimeNs, category: options.category ?? "system", key: options.key ?? null, details: options.details ?? null });
   if (level === "error" && !shell.consoleOpen) {
-    shell.setConsole(true); // errors are never left folded away
+    selectConsoleTab("console"); // errors are never left folded away: open at the newest message
   }
   if (!consoleView.scheduled) {
     consoleView.scheduled = true;
@@ -1635,7 +1635,8 @@ function describeEvent(event) {
   case "unimplemented-peripheral-access":
     return [`${event.reason} (${event.access} at ${event.address})`, "warning"];
   case "unsupported-feature":
-    return [`${event.peripheral}: ${event.detail}`, "warning"];
+    // A whole module is missing (UART0): the program cannot work as written.
+    return event.feature === "module" ? [event.detail, "error"] : [`${event.peripheral}: ${event.detail}`, "warning"];
   case "commit-protected-write-ignored":
     return [`${event.peripheral} ${event.register}: bits ${event.bits} not committed — ${event.reason}`, "warning"];
   case "locked-register-write-ignored":

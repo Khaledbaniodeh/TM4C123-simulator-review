@@ -235,4 +235,36 @@ describe("execution: GPIOF PF1 vertical slice", { timeout: 600_000 }, () => {
       assert.equal(session.events.filter((e) => e.type === "cpu-fault").length, 1, "a fault is reported once");
     });
   });
+
+  it("a program that waits for an unsupported module names it once and does not flood the event stream", async () => {
+    const source = `#include "TM4C123.h"
+int main(void)
+{
+    SYSCTL->RCGCPWM = 2u;
+    SYSCTL->RCGCUART |= 1u;
+    while ((SYSCTL->PRUART & 1u) == 0u) { }
+    UART0->DR = 'H';
+    for (;;) { }
+}
+`;
+    await withFirmware(source, async (session) => {
+      let warnings = 0;
+      session.on("engine-log", () => { warnings += 1; });
+      const before = session.events.length;
+      await session.runFor(100n * MS); // hundreds of thousands of reads of PRUART
+
+      const modules = session.events.filter((e) => e.type === "unsupported-feature" && e.feature === "module");
+      assert.deepEqual(modules.map((e) => e.peripheral), ["PWM1", "UART0"]);
+      assert.match(modules[1].detail, /^UART0 is not supported by the simulator yet\./);
+      const accesses = session.events.filter((e) => e.type === "unsupported-register-access").map((e) => `${e.access} ${e.offset}`);
+      assert.deepEqual(accesses, ["write 0x00000640", "read 0x00000618", "write 0x00000618", "read 0x00000A18"]);
+      assert.ok(session.events.length - before < 20, `${session.events.length - before} events`);
+      assert.ok(warnings < 20, `${warnings} engine warnings`);
+      assert.ok(!session.events.some((e) => e.type === "unimplemented-peripheral-access"), "PRUART is never ready: the program still waits");
+
+      await session.reset(); // after an MCU reset the program starts over, and so do the reports
+      await session.runFor(5n * MS);
+      assert.equal(session.events.filter((e) => e.feature === "module" && e.peripheral === "UART0").length, 2);
+    });
+  });
 });

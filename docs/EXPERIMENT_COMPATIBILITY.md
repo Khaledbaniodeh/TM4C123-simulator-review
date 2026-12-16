@@ -118,7 +118,7 @@ Native ARMASM input is **not implemented and not claimed**.
 
 | Requirement | Status |
 |---|---|
-| `RCGCUART`, PA0/PA1 `AFSEL` + `PCTL` = 1 | ⛔ Alternate-function routing not modeled |
+| `RCGCUART`, PA0/PA1 `AFSEL` + `PCTL` = 1 | ⛔ Alternate-function routing not modeled. Enabling UART0 shows "UART0 is not supported"; `PRUART` stays 0, so the program waits there |
 | `UARTCTL/IBRD/FBRD/LCRH/CC/FR/DR` | 📋 Planned (UART0 placeholder region) |
 | 115200 baud with IBRD=27, FBRD=8 (implies 50 MHz) | 📋 Clock model available (D-030); UART not modeled |
 | Polling TX/RX on `TXFF` / `RXFE` | 📋 Planned |
