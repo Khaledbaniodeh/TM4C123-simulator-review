@@ -349,6 +349,11 @@ see also [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`HELP_WANTED.md`](HELP_WANTED
 | [`lcd1602-hello`](examples/lcd1602-hello/main.c) | **L**: Experiment 8, LCD1602 4-bit on Port B with a CGRAM character |
 | [`adc-potentiometer`](examples/adc-potentiometer/main.c) | **M**: Experiment 9, ADC0 SS3 reads a potentiometer on PE3/AIN0 |
 | [`adc-temperature`](examples/adc-temperature/main.c) | **N**: Experiment 9, internal temperature sensor on ADC1 SS3 with an ISR |
+| [`lab8-lcd`](examples/lab8-lcd/main.c) | **O**: the original ENCS4110 Experiment 8 files, `main.c`, `lcd.c` and `lcd.h`, unchanged (MIT, see its [license](examples/lab8-lcd/LICENSE)) |
+
+A project can have several files: the **+** next to the `main.c` tab adds `.c` and `.h` files
+(at most 16, 64 KB together). Every `.c` file is compiled and linked. `TM4C123.h`, the startup
+code and `SystemInit` come from the simulator, so leave the vendor copies out.
 
 Negative fixtures (missing clock / DIR / DEN, compile and link errors, unsupported accesses)
 are in [`tests/fixtures/firmware/`](tests/fixtures/firmware/).

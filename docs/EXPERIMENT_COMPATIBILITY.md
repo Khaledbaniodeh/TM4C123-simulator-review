@@ -27,7 +27,7 @@ for every row**.
 | 5 | GPIO output | ✅ for the hardware behavior (C firmware) · ⛔ for the original ARMASM source | Keil ARMASM is not accepted by GNU `as`; see the conversion path below |
 | 6 | GPIO inputs and interrupts | ✅ Hardware behavior and `TM4C123.h`-style code verified | Example J uses `GPIOF->…`, `NVIC->IP`, `NVIC_EnableIRQ` with the project's original device header (D-031). Unmodified lab sources not tested here |
 | 7 | SysTick and GPTM timers | ✅ Core verified, incl. `TM4C123.h`-style code | PLL 50 MHz, SysTick, TIMER0A–2A verified (G–I); example K uses `SystemCoreClock`, `SysTick_Config`, `TIMER1->…` (D-031). Unmodified lab sources not tested here |
-| 8 | LCD1602 (HD44780, 4-bit, Port B) | ✅ Verified | Example L with the Experiment 8 wiring; text comes only from firmware GPIO writes (D-032). Unmodified lab sources not tested here |
+| 8 | LCD1602 (HD44780, 4-bit, Port B) | ✅ Verified | Example L with the Experiment 8 wiring; text comes only from firmware GPIO writes (D-032). Example O is the original lab code, `main.c`, `lcd.c` and `lcd.h`, unchanged |
 | 9 | ADC0 SS3, PE3/AIN0, temperature sensor | ✅ Verified | Examples M (potentiometer on AIN0) and N (temperature sensor, ADC1, interrupt) (D-033). Unmodified lab sources not tested here |
 | 10 | UART0 echo, PA0/PA1 | 📋 Planned (scope added by D-022) | UART0 is a placeholder region; needs alternate functions + 50 MHz clock |
 
@@ -91,6 +91,7 @@ Native ARMASM input is **not implemented and not claimed**.
 
 | Requirement | Status |
 |---|---|
+| Original lab files `main.c`, `lcd.c`, `lcd.h` (ECE-Birzeit/encs4110, `snippets/lcd`) | ✅ As written: example O; line 1 shows `ENCS4110 Lab`, no LCD timing warnings (SHA-256 of the files checked in `lcd.test.js`). V0 goes to GND instead of the lab's contrast potentiometer, because contrast is not simulated |
 | Port B GPIO outputs PB0–PB2, PB4–PB7 | ✅ L |
 | Wiring: RS=PB0, RW=PB1 (also tied to GND), E=PB2, D4–D7=PB4–PB7 | ✅ `examples/lcd1602-hello/diagram.json`; PB1 HIGH against the GND tie is a pin conflict (D-024, tested) |
 | HD44780 4-bit init (0x3 ×3, 0x2), function set 0x28, 0x0C, 0x06, clear 0x01 | ✅ L + controller unit tests |

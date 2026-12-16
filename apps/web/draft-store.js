@@ -3,7 +3,8 @@
  * example switch does not lose it:
  *   - the circuit, as diagram.json text (same key and format as before), and
  *   - the firmware source, with the example it started from (null source =
- *     the example's own, unedited code).
+ *     the example's own, unedited code). A project that is not one main.c is
+ *     stored as its files (version 2); one main.c keeps the earlier format.
  *
  * Storage may be missing (blocked or private mode), full, or hold unreadable
  * data. Every write reports whether it really happened, so the page never
@@ -12,9 +13,12 @@
  * to one browser profile; it is not a backup and is never synchronized.
  */
 
+import { checkFiles } from "./project-files.js";
+
 export const DIAGRAM_KEY = "tm4c123-simulator:diagram-draft";
 export const SOURCE_KEY = "tm4c123-simulator:source-draft";
 const SOURCE_VERSION = 1;
+const FILES_VERSION = 2;
 
 /** The browser's localStorage, or null when the page may not use it. */
 export function browserStorage() {
@@ -25,10 +29,19 @@ export function browserStorage() {
   }
 }
 
-/** Parses a stored source draft; null when it is not one this version wrote. */
+/**
+ * Parses a stored source draft, { exampleId, source } or { exampleId, files };
+ * null when it is not one this version wrote.
+ */
 export function parseSourceDraft(text) {
   try {
     const value = JSON.parse(text);
+    if (value?.version === FILES_VERSION) {
+      const { exampleId, files } = value;
+      return (exampleId === null || typeof exampleId === "string") && !checkFiles(files)
+        ? { exampleId, files: files.map(({ name, text: code }) => ({ name, text: code })) }
+        : null;
+    }
     if (value?.version !== SOURCE_VERSION) {
       return null;
     }
@@ -107,6 +120,14 @@ export class DraftStore {
 
   saveDiagram(text) {
     return this.#set(DIAGRAM_KEY, text);
+  }
+
+  /** The edited project: one main.c as { source }, any other as { files }; null source = unedited. */
+  saveFiles({ exampleId, files }) {
+    if (files === null || (files.length === 1 && files[0].name === "main.c")) {
+      return this.saveSource({ exampleId, source: files?.[0].text ?? null });
+    }
+    return this.#set(SOURCE_KEY, JSON.stringify({ version: FILES_VERSION, exampleId, files }));
   }
 
   saveSource({ exampleId, source }) {

@@ -32,7 +32,7 @@ targets.
 ┌ top bar ─────────────────────────────────────────────────────────────────────┐
 │ M4 TM4C123 Simulator │ Example ▾ │ Compile ▶ Run ❚❚ ↻ ■ │ ● Running 1.2 s │ ? │
 ├ code ───────────────┬┬ circuit ──────────────────────────────────────────────┤
-│ main.c  [Built]     ││ [+ Add Part] ↶ ↷ │ ⟳ ⧉ 🗑 │ − 141% + ⤢ ⊞ ⋓ │   ⤓ ⤒ │ ▣ │
+│ main.c + [Built]    ││ [+ Add Part] ↶ ↷ │ ⟳ ⧉ 🗑 │ − 141% + ⤢ ⊞ ⋓ │   ⤓ ⤒ │ ▣ │
 │ About this example… ││                                          │ Inspector │
 │  1 #include …       ││        canvas: board, parts, wires       │ ▾ Selection│
 │  2 …  (coloured C)  ││                                          │ ▾ Pins     │

@@ -7,6 +7,7 @@
  *     display is reconstructed from the GPIO model's pin events
  */
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -15,7 +16,7 @@ import { LcdSimulation, bindLcd } from "../apps/web/workspace/lcd.js";
 import { parseDiagram } from "../apps/web/workspace/diagram.js";
 import { CATALOG } from "../apps/web/workspace/parts.js";
 import { repoRoot } from "../scripts/lib/tools.mjs";
-import { MS, exampleSource, withFirmware } from "./helpers.js";
+import { MS, exampleFiles, exampleSource, withFirmware } from "./helpers.js";
 
 const US = 1_000n;
 
@@ -264,6 +265,30 @@ describe("execution: Experiment 8 LCD1602", { timeout: 600_000 }, () => {
       feed();
       const after = Number(lcd.snapshot().rows[1][12]);
       assert.equal(after, (before + 2) % 10, "the counter advances every 200 ms");
+    });
+  });
+
+  it("O: the original Experiment 8 files (main.c, lcd.c, lcd.h) print \"ENCS4110 Lab\"", async () => {
+    const files = await exampleFiles("lab8-lcd");
+    // SHA-256 of the published files: github.com/ECE-Birzeit/encs4110, snippets/lcd, commit 6bbc7ff.
+    assert.deepEqual(Object.fromEntries(files.map(({ name, text }) => [name, createHash("sha256").update(text).digest("hex")])), {
+      "main.c": "9f5744fbf00d906f0c5b925390ac523be7c1aa689d993d86dedbf8d07c1e8718",
+      "lcd.c": "fdc563d9079d8ae16688d30fc74323e5b5f6005450339a16702e8a801ad61441",
+      "lcd.h": "e23f888904879d6e076601f4671d320b53c3cd0778edc7de934118f17b59499f",
+    });
+    const diagram = await exampleDiagram("lab8-lcd");
+    await withFirmware(files, async (session) => {
+      const binding = bindLcd(diagram, CATALOG, "lcd1");
+      assert.deepEqual([binding.errors, binding.notes, binding.interface], [[], [], "4-bit"]);
+      assert.deepEqual(binding.signals.RW, { gpios: ["PB1"], high: false, low: false, connected: true }, "RW on PB1 only, as in the lab");
+      const lcd = new LcdSimulation(binding);
+      await session.runFor(200n * MS);
+      session.events.forEach((event) => lcd.handleEvent(event));
+      const shown = lcd.snapshot();
+      assert.deepEqual(shown.rows, ["ENCS4110 Lab    ", "                "]);
+      assert.deepEqual(shown.warnings, []);
+      assert.equal(shown.undefinedStrobes, 0);
+      assert.equal(session.events.filter((e) => /unsupported|bus-fault|cpu-fault/.test(e.type)).length, 0);
     });
   });
 
