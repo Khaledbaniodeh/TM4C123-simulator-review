@@ -146,8 +146,9 @@ describe("compiler runner", () => {
         assert.deepEqual([error.file, error.line, error.column], ["led.c", 4, 5]);
         assert.ok(!result.log.includes(result.workDir), "no build directory in the log");
       });
-      await compileFiles({ "main.c": '#include "led.h"\nint main(void) { for (;;) { } }\n', "led.h": "void led_on(void)\nint x;\n" }, (result) => {
-        assert.equal(result.diagnostics.find((d) => d.severity === "error")?.file, "led.h", result.log);
+      await compileFiles({ "main.c": '#include "led.h"\nint main(void) { for (;;) { } }\n', "led.h": "static void led_on(void)\n{\n    missing = 1;\n}\n" }, (result) => {
+        const error = result.diagnostics.find((d) => d.severity === "error");
+        assert.deepEqual([error?.file, error?.line], ["led.h", 3], result.log);
       });
     });
 
