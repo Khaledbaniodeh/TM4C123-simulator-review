@@ -471,7 +471,8 @@ export function editableSegment(points, segment) {
  *   2. the first visible, unused, collision-free spot in rings around the
  *      middle of the view (down-right first);
  *   3. crowded view: the visible, unused spot with the least overlap (the
- *      earliest in the same ring order on ties);
+ *      earliest in the same ring order on ties); once all of those are used,
+ *      the same on every grid position;
  *   4. nothing fits (items larger than the view): centered, or aligned to
  *      the view's top-left margin.
  * With no obstacles this is exactly the visibility-only placement.
@@ -551,6 +552,10 @@ export function placeInView(bounds, view, preferred, {
   }
   if (best) {
     return { dx: best.dx, dy: best.dy, relocated: true, crowded: true };
+  }
+  if (step > grid && bounds.width <= inner.width && bounds.height <= inner.height) {
+    // A small view soon has every spot of the rings used: look at every grid position before stacking.
+    return placeInView(bounds, view, preferred, { margin, grid, step: grid, avoid, obstacles, clearance, inPlace });
   }
   return { ...center, relocated: true, crowded: true };
 }
@@ -634,16 +639,19 @@ export function panViewBox(viewBox, dxWorld, dyWorld) {
 
 /**
  * A viewBox that shows all of `bounds`, changed as little as possible: the same one when they are
- * already inside it, otherwise panned just enough to show them plus `margin`, and enlarged (zoomed
- * out) only when they do not fit at this scale.
+ * already inside it, otherwise panned just enough to show them plus `margin` (less where there is no
+ * room for it), and enlarged (zoomed out) only when they do not fit at this scale.
  */
 export function viewBoxShowing(viewBox, bounds, margin = GRID) {
   const { x, y, width, height } = viewBox;
   if (bounds.x >= x && bounds.y >= y && bounds.x + bounds.width <= x + width && bounds.y + bounds.height <= y + height) {
     return viewBox;
   }
-  const need = { x: bounds.x - margin, y: bounds.y - margin, width: bounds.width + margin * 2, height: bounds.height + margin * 2 };
-  const factor = Math.max(1, need.width / width, need.height / height);
+  const fits = bounds.width <= width && bounds.height <= height;
+  const mx = fits ? Math.min(margin, (width - bounds.width) / 2) : margin;
+  const my = fits ? Math.min(margin, (height - bounds.height) / 2) : margin;
+  const need = { x: bounds.x - mx, y: bounds.y - my, width: bounds.width + mx * 2, height: bounds.height + my * 2 };
+  const factor = fits ? 1 : Math.max(need.width / width, need.height / height, 1);
   const size = { width: width * factor, height: height * factor };
   return {
     x: clamp(x, need.x + need.width - size.width, need.x),

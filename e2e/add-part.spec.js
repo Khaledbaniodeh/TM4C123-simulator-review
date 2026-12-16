@@ -160,7 +160,7 @@ test("a new part moves, rotates, wires, undoes, redoes, and persists", async ({ 
 
 test("zoomed in with no free space: the part lands beside the board and the view pans to it, at the same zoom", async ({ page }) => {
   const errors = await open(page, { width: 1280, height: 720 });
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 7; i++) { // the LED does not fit between the board and the edge of the view
     await page.getByRole("button", { name: "Zoom in", exact: true }).click();
   }
   const before = await layout(page);

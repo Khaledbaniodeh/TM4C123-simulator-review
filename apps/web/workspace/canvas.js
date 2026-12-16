@@ -463,7 +463,7 @@ export class Workspace extends EventTarget {
     const selected = this.#editableParts().map((id) => findPart(this.diagram, id)).filter(Boolean);
     if (selected.length) {
       const bounds = this.#boundsOf(selected);
-      if (bounds.width + GRID * 2 <= view.width && bounds.height + GRID * 2 <= view.height) {
+      if (bounds.width <= view.width && bounds.height <= view.height) {
         view = viewBoxShowing(view, bounds);
       }
     }
