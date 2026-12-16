@@ -145,7 +145,7 @@ test("the hint matches the gesture: click a target after a click, release on one
   const errors = await open(page);
   const a = await pin(page, "board1", "J1.10");
   await page.mouse.click(a.x, a.y);
-  await expect(message(page)).toHaveText("Wiring from board1:J1.10 — click a target pin (Esc cancels).");
+  await expect(message(page)).toHaveText("Wiring from board1:J1.10 — click a target pin, or empty canvas for a bend (Esc cancels).");
   await page.locator("#circuitCanvas").press("Escape");
 
   // Press and drag from the pin: the hint says to release on the target.
@@ -156,7 +156,7 @@ test("the hint matches the gesture: click a target after a click, release on one
   // Released on empty canvas: the wire waits for a click on its target, and the hint says so.
   await page.mouse.up();
   await expect(page.locator(".wire-draft")).toHaveCount(1);
-  await expect(message(page)).toHaveText("Wiring from board1:J1.10 — click a target pin (Esc cancels).");
+  await expect(message(page)).toHaveText("Wiring from board1:J1.10 — click a target pin, or empty canvas for a bend (Esc cancels).");
   const b = await pin(page, "led1", "A");
   await page.mouse.click(b.x, b.y);
   await expect(message(page)).toHaveText("Connected board1:J1.10 → led1:A.");

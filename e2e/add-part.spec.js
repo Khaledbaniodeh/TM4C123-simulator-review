@@ -38,7 +38,8 @@ const layout = (page) => page.evaluate(() => {
   return {
     parts: Object.fromEntries([...document.querySelectorAll(".part")].map((el) => [el.dataset.part, box(el.querySelector(".part-hitbox"))])),
     canvas: box(document.querySelector("#circuitCanvas")),
-    view: { ...window.__tm4c.workspace.viewBox },
+    board: box(document.querySelector('.part[data-part="board1"] > .part-hitbox')),
+    zoom: document.querySelector("#zoomValue").textContent,
     positions: Object.fromEntries(window.__tm4c.diagram.parts.map((p) => [p.id, [p.left, p.top]])),
   };
 });
@@ -46,6 +47,11 @@ const layout = (page) => page.evaluate(() => {
 const overlaps = (a, b) => Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) > 0.5
   && Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > 0.5;
 const inside = (a, c) => a.x >= c.x - 0.5 && a.y >= c.y - 0.5 && a.x + a.width <= c.x + c.width + 0.5 && a.y + a.height <= c.y + c.height + 0.5;
+const expectSameBox = (a, b) => {
+  for (const key of ["x", "y", "width", "height"]) {
+    expect(Math.abs(a[key] - b[key]), `${key}: ${a[key]} vs ${b[key]}`).toBeLessThan(0.5);
+  }
+};
 const onGrid = (v) => Math.abs(v / GRID - Math.round(v / GRID)) < 1e-6;
 
 for (const size of SIZES) {
@@ -64,8 +70,16 @@ for (const size of SIZES) {
     }
     const after = await layout(page);
     console.log(`::notice title=add part ${size.width}x${size.height}::${JSON.stringify(Object.fromEntries(added.map((id) => [id, after.positions[id]])))}`);
-    expect(after.view, "the view does not pan or zoom").toEqual(before.view);
     expect(after.positions.board1, "the board does not move").toEqual(before.positions.board1);
+    if (size.width >= 1280) {
+      // The inspector opened over the right of the canvas: the board keeps its place and size on screen.
+      expect(after.zoom, "the zoom does not change").toBe(before.zoom);
+      expectSameBox(after.board, before.board);
+    } else {
+      // Too narrow for the board and the new part beside the inspector: zoomed out, only as far as both need.
+      expect(parseInt(after.zoom, 10)).toBeLessThan(parseInt(before.zoom, 10));
+      expect(inside(after.board, after.canvas), "the board stays visible").toBe(true);
+    }
     for (const id of added) {
       expect(inside(after.parts[id], after.canvas), `${id} visible`).toBe(true);
       expect(overlaps(after.parts[id], after.parts.board1), `${id} off the board`).toBe(false);
@@ -152,7 +166,7 @@ test("zoomed in with no free space: the part stays in view and the message says 
   await addPart(page, "led");
   await expect(page.locator("#workspaceMessage")).toHaveText("Added into view; no free space, so it overlaps.");
   const after = await layout(page);
-  expect(after.view).toEqual(before.view);
+  expect(after.zoom).toBe(before.zoom);
   expect(inside(after.parts.led1, after.canvas)).toBe(true);
   expect(after.positions.led1.every(onGrid)).toBe(true);
   await page.screenshot({ path: "test-results/add-part-crowded-1280x720.png" });

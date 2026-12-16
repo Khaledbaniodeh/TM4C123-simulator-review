@@ -149,7 +149,7 @@ const shell = createShell({
   helpClose: elements.helpClose,
   runHint: elements.runHint,
   runButton: elements.runButton,
-}, browserStorage());
+}, browserStorage(), { resizeCanvas: (change) => workspace.keepView(change) });
 
 /** UI state. `session.state` mirrors the orchestrator: none | starting | paused | running | stopped | error. */
 const state = {
@@ -698,7 +698,9 @@ workspace.addEventListener("view", () => {
 workspace.addEventListener("wire", (event) => {
   const { detail } = event;
   if (detail.state === "started" || detail.state === "waiting") {
-    workspaceMessage(`Wiring from ${detail.from} — click a target pin (Esc cancels).`);
+    workspaceMessage(`Wiring from ${detail.from} — click a target pin, or empty canvas for a bend (Esc cancels).`);
+  } else if (detail.state === "bend") {
+    workspaceMessage(`Bend ${detail.bends} added — click a target pin, or add another bend (Esc cancels).`);
   } else if (detail.state === "dragging") {
     workspaceMessage(`Wiring from ${detail.from} — release on a target pin (Esc cancels).`);
   } else if (detail.state === "invalid") {
@@ -1915,8 +1917,39 @@ document.addEventListener("pointerdown", (event) => {
   }
 }, true);
 
+/**
+ * Whether the circuit (its canvas, toolbar, or inspector) was used more recently than the code editor, the output
+ * panel, the splitter, or the help.
+ */
+let circuitInUse = false;
+const OTHER_PANES = "#editorPanel, #consolePanel, #splitter, #helpPanel";
+for (const type of ["pointerdown", "focusin"]) {
+  document.addEventListener(type, ({ target }) => {
+    if (target.closest?.(".simulator-panel")) {
+      circuitInUse = true;
+    } else if (target.closest?.(OTHER_PANES)) {
+      circuitInUse = false;
+    }
+  }, true);
+}
+
+/**
+ * The circuit's keys after a toolbar action. Focus is then on the toolbar's button, or on nothing once that button is
+ * disabled or the part list has closed, so the canvas does not see the key. Focus itself is never moved. Text fields,
+ * the part list, and the other panes keep their keys, and Ctrl+C still copies selected text.
+ */
+function passKeyToCircuit(event) {
+  const ctrl = event.ctrlKey || event.metaKey;
+  if (!circuitInUse || event.defaultPrevented || event.altKey || isTyping(event.target)
+    || event.target.closest?.(`#circuitCanvas, #partLibrary, ${OTHER_PANES}`)
+    || (ctrl && event.key.toLowerCase() === "c" && !window.getSelection().isCollapsed)) {
+    return;
+  }
+  workspace.handleKey(event);
+}
+
 // Application shortcuts. Single keys only act outside text fields; the circuit's own keys (R, Del, arrows, ...)
-// are handled by the canvas when it has focus.
+// are handled by the canvas when it has focus, and after a toolbar action (passKeyToCircuit).
 document.addEventListener("keydown", (event) => {
   const ctrl = event.ctrlKey || event.metaKey;
   if (ctrl && !event.shiftKey && !event.altKey && event.key === "Enter") {
@@ -1935,14 +1968,14 @@ document.addEventListener("keydown", (event) => {
       elements.addPartButton.focus();
     }
     shell.setHelp(false);
-  } else if (!ctrl && !event.altKey && !isTyping(event.target)) {
-    if (event.key === "?") {
-      event.preventDefault();
-      shell.setHelp(!shell.helpOpen);
-    } else if (event.key === "a" || event.key === "A") {
-      event.preventDefault();
-      setLibraryOpen(true);
-    }
+  } else if (!ctrl && !event.altKey && !isTyping(event.target) && event.key === "?") {
+    event.preventDefault();
+    shell.setHelp(!shell.helpOpen);
+  } else if (!ctrl && !event.altKey && !isTyping(event.target) && (event.key === "a" || event.key === "A")) {
+    event.preventDefault();
+    setLibraryOpen(true);
+  } else {
+    passKeyToCircuit(event);
   }
 });
 elements.pauseButton.addEventListener("click", () => control("pause"));

@@ -23,6 +23,7 @@ import {
   routingFor,
   rotateQuarter,
   snap,
+  viewBoxShowing,
   wireOverlap,
   zoomViewBox,
 } from "../apps/web/workspace/geometry.js";
@@ -414,6 +415,19 @@ describe("geometry", () => {
     assert.ok(Math.abs(again.x - anchorWorld.x) < 1e-9 && Math.abs(again.y - anchorWorld.y) < 1e-9);
     const fit = fitViewBox({ x: 0, y: 0, width: 100, height: 100 }, 2, 0);
     assert.deepEqual(fit, { x: -50, y: 0, width: 200, height: 100 });
+  });
+
+  it("shows bounds with the smallest change of view: none, a pan, or a zoom out only when they do not fit", () => {
+    const view = { x: 0, y: 0, width: 400, height: 200 };
+    // Already inside, even right at the edge: nothing moves.
+    assert.equal(viewBoxShowing(view, { x: 300, y: 100, width: 100, height: 100 }, 10), view);
+    // Cut off at the right: panned just enough to show it with the margin; the size (the zoom) stays.
+    assert.deepEqual(viewBoxShowing(view, { x: 350, y: 50, width: 100, height: 50 }, 10), { x: 60, y: 0, width: 400, height: 200 });
+    // Cut off at the top left.
+    assert.deepEqual(viewBoxShowing(view, { x: -30, y: -20, width: 50, height: 50 }, 10), { x: -40, y: -30, width: 400, height: 200 });
+    // Too wide for this zoom: enlarged to fit with the margin, same proportions.
+    const wide = viewBoxShowing(view, { x: 0, y: 0, width: 480, height: 100 }, 10);
+    assert.deepEqual(wide, { x: -10, y: -10, width: 500, height: 250 });
   });
 });
 

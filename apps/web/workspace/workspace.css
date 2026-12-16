@@ -234,6 +234,17 @@
   pointer-events: none;
 }
 
+/* Black (GND) wires would disappear on the dark canvas: a light edge outlines them and their ends. */
+.wire[data-color="black"] .wire-casing {
+  stroke: #aab6c4;
+  stroke-width: 3.4;
+}
+
+.wire[data-color="black"] .wire-end {
+  stroke: #aab6c4;
+  stroke-width: 0.7;
+}
+
 .wire.is-selected .wire-casing {
   stroke: #58a6ff;
   stroke-width: 4.4;
@@ -257,6 +268,12 @@
 
 .wire-draft.invalid {
   stroke: #f85149;
+}
+
+/* A bend placed on the wire in progress. */
+.wire-bend {
+  fill: #58a6ff;
+  pointer-events: none;
 }
 
 /* Overlays */

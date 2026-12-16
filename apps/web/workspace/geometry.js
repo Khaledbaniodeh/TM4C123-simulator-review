@@ -593,6 +593,26 @@ export function panViewBox(viewBox, dxWorld, dyWorld) {
   return { ...viewBox, x: viewBox.x - dxWorld, y: viewBox.y - dyWorld };
 }
 
+/**
+ * A viewBox that shows all of `bounds`, changed as little as possible: the same one when they are
+ * already inside it, otherwise panned just enough to show them plus `margin`, and enlarged (zoomed
+ * out) only when they do not fit at this scale.
+ */
+export function viewBoxShowing(viewBox, bounds, margin = GRID) {
+  const { x, y, width, height } = viewBox;
+  if (bounds.x >= x && bounds.y >= y && bounds.x + bounds.width <= x + width && bounds.y + bounds.height <= y + height) {
+    return viewBox;
+  }
+  const need = { x: bounds.x - margin, y: bounds.y - margin, width: bounds.width + margin * 2, height: bounds.height + margin * 2 };
+  const factor = Math.max(1, need.width / width, need.height / height);
+  const size = { width: width * factor, height: height * factor };
+  return {
+    x: clamp(x, need.x + need.width - size.width, need.x),
+    y: clamp(y, need.y + need.height - size.height, need.y),
+    ...size,
+  };
+}
+
 /** Smallest viewBox with the element's aspect ratio that contains `bounds` plus `margin`. */
 export function fitViewBox(bounds, aspect, margin = 40) {
   let width = bounds.width + margin * 2;

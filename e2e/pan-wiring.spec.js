@@ -3,8 +3,8 @@
  * button) or dragging with the middle button pans the view and keeps the
  * wire, whose source stays on its pin and whose preview end stays under the
  * pointer; a release after panning never connects. A plain click on empty
- * canvas still cancels, as do Esc and presses on parts. The wire then
- * completes normally on a distant pin.
+ * canvas adds a bend instead (wiring-usability.spec.js); Esc and presses on
+ * parts cancel. The wire then completes normally on a distant pin.
  */
 import { expect, test } from "@playwright/test";
 
@@ -153,7 +153,7 @@ for (const size of SIZES) {
   });
 }
 
-test("a plain click (or a tiny move) on empty canvas still cancels; Esc cancels after a pan; a press on a part cancels", async ({ page }) => {
+test("a plain click (or a tiny move) on empty canvas adds a bend, not a pan; Esc cancels after a pan; a press on a part cancels", async ({ page }) => {
   const errors = await open(page);
   for (const jitter of [0, 2]) {
     await startWire(page);
@@ -165,12 +165,17 @@ test("a plain click (or a tiny move) on empty canvas still cancels; Esc cancels 
       await page.mouse.move(p.x + jitter, p.y + 1, { steps: 2 });
     }
     await page.mouse.up();
-    expect(await draftActive(page)).toBe(false);
-    await expect(message(page)).toHaveText("Wire cancelled.");
+    expect(await draftActive(page)).toBe(true);
+    await expect(page.locator(".wire-bend")).toHaveCount(1);
+    await expect(message(page)).toContainText("Bend 1 added");
     await expect(wires(page)).toHaveCount(0);
     if (!jitter) {
       expect(await view(page)).toEqual(before);
     }
+    await page.locator("#circuitCanvas").press("Escape");
+    expect(await draftActive(page)).toBe(false);
+    await expect(page.locator(".wire-bend")).toHaveCount(0);
+    await expect(message(page)).toHaveText("Wire cancelled.");
   }
   // Pan, then Esc.
   await startWire(page);
