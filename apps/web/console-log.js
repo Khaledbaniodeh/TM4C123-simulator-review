@@ -122,10 +122,13 @@ export function consoleRows(entries, filter = DEFAULT_FILTER, limit = 500) {
       last.grouped = true;
       last.count += entry.count;
       last.time = entry.time ?? last.time;
-      last.message = `GPIO: ${last.count} pin changes (${pinList(last.entries)}); latest ${entry.message}`;
       continue;
     }
     rows.push({ key: `r${entry.id}`, level: entry.level, category: entry.category, message: entry.message, time: entry.time, count: entry.count, grouped: false, details: entry.details, entries: [entry] });
+  }
+  // Once per folded row, not per change: a row can hold thousands of them.
+  for (const row of rows.filter((candidate) => candidate.grouped)) {
+    row.message = `GPIO: ${row.count} pin changes (${pinList(row.entries)}); latest ${row.entries.at(-1).message}`;
   }
   const truncated = Math.max(0, rows.length - limit);
   return { rows: truncated ? rows.slice(truncated) : rows, hidden, truncated };
