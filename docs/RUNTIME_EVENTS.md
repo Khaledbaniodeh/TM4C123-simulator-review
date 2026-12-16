@@ -37,7 +37,7 @@ instruction is about 91 ns.
 | `clock-gate-changed` | SYSCTL | `peripheral` (e.g. `GPIOF`, `TIMER1`), `enabled` |
 | `system-clock-changed` | SYSCTL, on reset and whenever RCC/RCC2 change the clock | `hz`, `source` (`PIOSC`, `MOSC`, `PLL(MOSC)`, …), `pll`, `divisor`, `cause` (`reset`/`clock-register`/`pll-powered`) |
 | `clock-configuration-warning` | SYSCTL | `detail`, `rcc`, `rcc2` — e.g. above 80 MHz, PLL selected while powered down |
-| `adc-sequence-complete` | ADC, per processor-triggered sequence (first one only for continuous mode); an unchanged result at most every 5 ms | `peripheral`, `sequencer`, `trigger`, `samples[]` {`step`, `input` (`AIN0`…/`TS`), `volts`, `code`} |
+| `adc-sequence-complete` | ADC, per processor- or timer-triggered sequence (first one only for continuous mode); an unchanged result at most every 5 ms | `peripheral`, `sequencer`, `trigger`, `samples[]` {`step`, `input` (`AIN0`…/`TS`), `volts`, `code`} |
 | `adc-input-warning` | ADC, once per input | `peripheral`, `input`, `kind` (`unconnected`/`not-analog`/`over-range`), `detail` |
 | `timer-started` | GPTM, when `TnEN` is set | `peripheral` (e.g. `TIMER1A`), `width` (16/32), `mode`, `direction`, `intervalLoad`, `prescale`, `periodClocks`, `clockHz` |
 | `interrupt-line-changed` | GPIO, GPTM (`TIMERnA`/`TIMERnB`), ADC (`ADCnSSm`, at most one assert/clear pair every 5 ms) | `peripheral`, `asserted`, `mis` |

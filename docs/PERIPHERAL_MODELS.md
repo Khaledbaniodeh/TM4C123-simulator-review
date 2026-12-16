@@ -81,7 +81,8 @@ system clock.
 | `GPTMIMR` / `RIS` / `MIS` / `ICR` timeout interrupts → NVIC | ✅ Verified |
 | `TnR` / `TnV` read-back, `TnV` write | Implemented, not yet tested |
 | Clock gating: access while unclocked → precise bus fault | ✅ Verified |
-| Capture, PWM, RTC, match interrupts, wait-on-trigger, ADC trigger, `GPTMSYNC` | ⛔ `unsupported-feature` event |
+| ADC trigger output (`GPTMCTL` `TAOTE` / `TBOTE`) | ✅ Verified for TIMER0A (32-bit, periodic and one-shot) and TIMER0B (16-bit) |
+| Capture, PWM, RTC, match interrupts, wait-on-trigger, `GPTMSYNC` | ⛔ `unsupported-feature` event |
 
 Simplifications: a `TnILR` write while running reloads the counter at once;
 `TnPV` reads 0 in prescaled mode; in 32-bit mode timer B is unused.
@@ -96,13 +97,13 @@ NVIC lines: ADC0 SS0–SS3 → 14–17, ADC1 SS0–SS3 → 48–51.
 |---|---|
 | Clock gating: `RCGCADC` / legacy `RCGC0[17:16]`, `PRADC`; unclocked access → precise bus fault | ✅ Verified |
 | `ACTSS`, `SSMUXn`, `SSCTLn` (`END`, `IE`, `TS`), `SSFIFOn`, `SSFSTATn` for SS0–SS3 (8/4/4/1 steps) | ✅ SS3 verified on ADC0 and ADC1; SS0–SS2 implemented, not yet tested |
-| Processor trigger (`PSSI`), continuous trigger (`EMUX` = 0xF) | ✅ Processor trigger verified; continuous implemented, not yet tested |
+| Processor trigger (`PSSI`), timer trigger (`EMUX` = 0x5), continuous trigger (`EMUX` = 0xF) | ✅ Processor and timer triggers verified; continuous implemented, not yet tested |
 | Conversion time: `ADCPC` 125 k / 250 k / 500 k / 1 Msps × `ADCSAC` averaging, in virtual time | ✅ Implemented (RIS is 0 right after PSSI: verified) |
 | `RIS` / `IM` / `ISC` interrupts, `OSTAT` / `USTAT` | ✅ SS3 interrupt verified (ADC1SS3) |
 | 12-bit result `round(V / 3.3 V × 4095)`, clamped; > 3.3 V reported | ✅ Verified at 0.5 / 1.65 / 3.0 / 4.0 V |
 | Temperature sensor: data-sheet transfer function `TEMP = 147.5 − 75 × 3.3 × code / 4096` | ✅ Verified at 25 °C and 45 °C |
 | Input not analog (`AMSEL` = 0, `DEN` = 1, port clock off) or not connected | ✅ Sample reads 0, `adc-input-warning` once per input |
-| Differential sampling, digital comparators, external VREF, comparator/GPIO/timer/PWM triggers, `GSYNC` | ⛔ `unsupported-feature` event |
+| Differential sampling, digital comparators, external VREF, comparator/GPIO/PWM triggers, `GSYNC` | ⛔ `unsupported-feature` event |
 
 Simplifications: ideal converter (no noise, INL/DNL, or source loading);
 `ADCSSPRI` is stored but simultaneous triggers are not arbitrated; `ADCPP`

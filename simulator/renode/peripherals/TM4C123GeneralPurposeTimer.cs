@@ -15,10 +15,12 @@
 //   - Clock gating (SYSCTL RCGCTIMER / legacy RCGC1): unclocked access is a
 //     precise bus fault, as for the GPIO model
 //   - Counting at the live system clock (SYSCTL.SystemClockChanged)
+//   - ADC trigger output (GPTMCTL TAOTE / TBOTE): every timeout triggers the
+//     ADC sequencers set to the timer trigger, with or without GPTMIMR
 //
 // Not modeled (reported as `unsupported-feature`, never silently accepted):
-//   capture modes, PWM, RTC mode, match interrupts, wait-on-trigger, ADC
-//   trigger output, snapshot mode, stall-on-debug, synchronized start.
+//   capture modes, PWM, RTC mode, match interrupts, wait-on-trigger,
+//   snapshot mode, stall-on-debug, synchronized start.
 //
 // Simplifications (documented in docs/PERIPHERAL_MODELS.md):
 //   - Writing TnILR while running reloads the counter immediately.
@@ -207,10 +209,10 @@ namespace Antmicro.Renode.Peripherals.Timers
         {
             var previous = ctl;
             ctl = value & 0x0000_7F7F;
-            var unsupported = ctl & (CtlTaote | CtlTbote | CtlRtcen | CtlTapwml | CtlTbpwml | CtlTaevent | CtlTbevent);
+            var unsupported = ctl & (CtlRtcen | CtlTapwml | CtlTbpwml | CtlTaevent | CtlTbevent);
             if(unsupported != 0)
             {
-                ReportUnsupportedFeature("control-bits", $"GPTMCTL bits 0x{unsupported:X} (ADC trigger, RTC, PWM, capture events) are not modeled");
+                ReportUnsupportedFeature("control-bits", $"GPTMCTL bits 0x{unsupported:X} (RTC, PWM, capture events) are not modeled");
             }
             halves[0].SetEnabled((ctl & CtlTaen) != 0, (previous & CtlTaen) == 0);
             // In 32-bit mode timer B is unused; TBEN has no effect.
@@ -226,6 +228,10 @@ namespace Antmicro.Renode.Peripherals.Timers
                 half.Counter.Enabled = false;
             }
             UpdateInterrupts();
+            if((ctl & (half.Name == 'A' ? CtlTaote : CtlTbote)) != 0)
+            {
+                systemControl.RaiseTimerAdcTrigger();
+            }
         }
 
         private void UpdateInterrupts()
