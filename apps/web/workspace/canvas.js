@@ -21,12 +21,16 @@ import {
   pathData,
   pinApproach,
   pinEscape,
+  placeBeside,
   placeInView,
   placementKey,
   pointsToRouting,
   routeWire,
+  routingFor,
+  simplify,
   snap,
   unionBounds,
+  viewBoxShowing,
   zoomViewBox,
 } from "./geometry.js";
 import { WIRE_COLORS, commands, findPart, nextPartId, sameConnection, splitEndpoint } from "./diagram.js";
@@ -37,7 +41,7 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 /**
  * Screen movement that turns a press into a drag: on a pin, a release on
  * another pin connects; on empty canvas while wiring, the drag pans instead
- * of cancelling the wire.
+ * of adding a bend.
  */
 const WIRE_DRAG_PX = 4;
 const WIRE_HEX = {
@@ -80,7 +84,9 @@ export class Workspace extends EventTarget {
   #placedPositions = new Set(); // placementKey()s used by pastes and duplicates (no exact stacking)
   #pastedIds = new Set(); // ids created by pastes of this clipboard (the cascade may overlap them)
   #gesture = null;
-  #wireDraft = null; // { from }: the pin the wire in progress starts at
+  // { from, path, bends }: the pin the wire in progress starts at, its route as fixed up to the last bend (empty
+  // before the first), and the bend points.
+  #wireDraft = null;
   #pointer = null; // { clientX, clientY } of the pointer over the canvas, to keep hover feedback current
   #routeObstacles = null; // { pads, bodies, wires } that automatic routes keep clear of; rebuilt after the wires change
   #lastRoute = null; // { key, obstacles, route }: the preview route, reused while the wire end stays put
@@ -217,7 +223,8 @@ export class Workspace extends EventTarget {
   /**
    * Adds a part from the library: in the middle of the view when that is
    * free, otherwise on the nearest free visible canvas (the same
-   * collision-aware placement as paste and duplicate; the view never moves).
+   * collision-aware placement as paste and duplicate). With no free space in
+   * view it goes beside the circuit, and the view pans there at the same zoom.
    */
   addPart(type) {
     const definition = this.#catalog[type];
@@ -230,12 +237,23 @@ export class Workspace extends EventTarget {
       rotate: 0,
       attrs: structuredClone(definition.defaultAttrs ?? {}),
     };
-    const place = placeInView(this.#boundsOf([part]), this.#viewBox, { dx: 0, dy: 0 }, { obstacles: this.#obstacles(new Set()) });
+    const bounds = this.#boundsOf([part]);
+    const obstacles = this.#obstacles(new Set());
+    let place = placeInView(bounds, this.#viewBox, { dx: 0, dy: 0 }, { obstacles });
+    if (place.crowded) {
+      place = { ...placeBeside(bounds, this.#viewBox, obstacles), relocated: true, crowded: false };
+    }
     part.left += place.dx;
     part.top += place.dy;
+    const view = viewBoxShowing(this.#viewBox, this.#boundsOf([part]));
+    const panned = view !== this.#viewBox;
+    if (panned) {
+      this.#viewBox = view;
+      this.#applyViewBox();
+    }
     this.execute(commands.addPart(part));
     this.select({ kind: "part", id: part.id });
-    this.#reportPlacement("add", place, 1, 0);
+    this.#reportPlacement("add", { ...place, panned }, 1, 0);
     return part;
   }
 
@@ -416,6 +434,43 @@ export class Workspace extends EventTarget {
     this.#applyViewBox();
   }
 
+  /**
+   * Runs a layout change that makes the canvas narrower or wider (the inspector opening or closing)
+   * without zooming: the drawing stays where it is on screen, and the canvas only loses or gains room
+   * at its right and bottom. Parts that were in view stay in view: the view pans as little as that
+   * needs, and zooms out only when they no longer fit at this zoom. A selected part that was cut off
+   * at the edge is panned into view.
+   */
+  keepView(change) {
+    const before = this.#svg.getBoundingClientRect();
+    const scale = this.zoomLevel;
+    change();
+    const after = this.#svg.getBoundingClientRect();
+    if (!this.#initialFitDone || !before.width || !before.height || !after.width || !after.height
+      || (before.width === after.width && before.height === after.height)) {
+      return;
+    }
+    const origin = clientToWorld(this.#viewBox, before, before.left, before.top);
+    const right = origin.x + before.width / scale;
+    const bottom = origin.y + before.height / scale;
+    const shown = this.diagram.parts
+      .map((part) => partBounds(part, this.#catalog[part.type].size))
+      .filter((b) => b.x >= origin.x && b.y >= origin.y && b.x + b.width <= right && b.y + b.height <= bottom);
+    let view = { ...origin, width: after.width / scale, height: after.height / scale };
+    if (shown.length) {
+      view = viewBoxShowing(view, unionBounds(shown));
+    }
+    const selected = this.#editableParts().map((id) => findPart(this.diagram, id)).filter(Boolean);
+    if (selected.length) {
+      const bounds = this.#boundsOf(selected);
+      if (bounds.width <= view.width && bounds.height <= view.height) {
+        view = viewBoxShowing(view, bounds);
+      }
+    }
+    this.#viewBox = view;
+    this.#applyViewBox();
+  }
+
   resetView() {
     this.fit();
   }
@@ -434,6 +489,7 @@ export class Workspace extends EventTarget {
 
   /** Re-renders parts and wires from the diagram. */
   render() {
+    this.#checkDraft();
     this.#renderParts();
     this.#renderWires();
     this.#renderSelection();
@@ -544,7 +600,7 @@ export class Workspace extends EventTarget {
         return;
       }
       const d = pathData(points);
-      const group = element("g", { class: "wire", "data-wire": index, "data-from": connection[0], "data-to": connection[1] }, layer);
+      const group = element("g", { class: "wire", "data-wire": index, "data-from": connection[0], "data-to": connection[1], "data-color": connection[2] }, layer);
       element("path", { class: "wire-hit", d }, group);
       element("path", { class: "wire-casing", d }, group);
       element("path", { class: "wire-core", d, stroke: WIRE_HEX[connection[2]] ?? WIRE_HEX.green }, group);
@@ -578,11 +634,14 @@ export class Workspace extends EventTarget {
     if (!this.#wireDraft) {
       return;
     }
-    const { points } = this.#routeNewWire(this.#wireDraft.from, target, pointerWorld);
+    const { points } = this.#routeNewWire(target, pointerWorld);
     element("path", {
       class: `wire-draft${valid === false ? " invalid" : ""}`,
       d: pathData(points),
     }, overlay);
+    for (const bend of this.#wireDraft.bends) {
+      element("circle", { class: "wire-bend", cx: bend.x, cy: bend.y, r: GRID * 0.22 }, overlay);
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -631,7 +690,7 @@ export class Workspace extends EventTarget {
   /** Tells the app when placement moved items off their preferred spot (cascade, or the view's middle for add). */
   #reportPlacement(action, place, parts, wires) {
     if (place.relocated) {
-      this.#emit("clipboard", { action, parts, wires, relocated: true, crowded: place.crowded });
+      this.#emit("clipboard", { action, parts, wires, relocated: true, crowded: place.crowded, panned: place.panned });
     }
   }
 
@@ -715,14 +774,14 @@ export class Workspace extends EventTarget {
     }
     if (this.#wireDraft) {
       // While wiring, a drag on empty canvas (or with the middle button anywhere) pans and keeps
-      // the wire; a click there without moving still cancels it. Presses on parts and wires cancel.
+      // the wire; a click there without moving adds a bend. Presses on parts and wires cancel.
       const empty = !partNode && !wireNode && !event.shiftKey && !event.ctrlKey && !event.metaKey;
       if (event.button === 1 || (event.button === 0 && empty)) {
         this.#gesture = {
           type: "pan",
           last: { x: event.clientX, y: event.clientY },
           pointerId: event.pointerId,
-          wiring: { client: { x: event.clientX, y: event.clientY }, moved: false },
+          wiring: { client: { x: event.clientX, y: event.clientY }, button: event.button, moved: false },
         };
         this.#svg.setPointerCapture(event.pointerId);
         this.#svg.classList.add("is-panning");
@@ -913,8 +972,8 @@ export class Workspace extends EventTarget {
     if (gesture?.wiring && event.pointerId !== gesture.pointerId) {
       return; // another pointer: the pan while wiring continues
     }
-    if (gesture?.wiring && event.type === "pointerup" && !gesture.wiring.moved) {
-      this.#cancelDraft("Wire cancelled."); // a click on empty canvas, as before
+    if (gesture?.wiring && event.type === "pointerup" && !gesture.wiring.moved && gesture.wiring.button === 0) {
+      this.#addBend(event);
     }
     this.#gesture = null;
     this.#svg.classList.remove("is-panning");
@@ -969,6 +1028,11 @@ export class Workspace extends EventTarget {
     const factor = Math.exp(-event.deltaY * (event.deltaMode === 1 ? 0.05 : 0.0015));
     this.#viewBox = zoomViewBox(this.#viewBox, factor, this.#world(event));
     this.#applyViewBox();
+  }
+
+  /** Handles a key as if the canvas had focus: the app passes on keys pressed while the circuit's toolbar was used last. */
+  handleKey(event) {
+    this.#onKeyDown(event);
   }
 
   #onKeyDown(event) {
@@ -1026,7 +1090,7 @@ export class Workspace extends EventTarget {
 
   #onPinClick(endpoint, event) {
     if (!this.#wireDraft) {
-      this.#wireDraft = { from: endpoint };
+      this.#wireDraft = { from: endpoint, path: [], bends: [] };
       this.#renderDraft(this.#world(event));
       this.#emit("wire", { state: "started", from: endpoint });
       return;
@@ -1037,7 +1101,7 @@ export class Workspace extends EventTarget {
       this.#flashInvalid(endpoint);
       return;
     }
-    const { routing } = this.#routeNewWire(this.#wireDraft.from, endpoint); // the route the preview showed
+    const { routing } = this.#routeNewWire(endpoint); // the route the preview showed
     const connection = [this.#wireDraft.from, endpoint, this.#defaultColor(this.#wireDraft.from, endpoint), routing];
     this.#wireDraft = null;
     this.#showWiring(false);
@@ -1045,6 +1109,40 @@ export class Workspace extends EventTarget {
     this.execute(commands.addConnection(connection));
     this.select({ kind: "wire", index: this.diagram.connections.length - 1 });
     this.#emit("wire", { state: "created", connection });
+  }
+
+  /**
+   * A click on empty canvas while wiring: fixes the route as previewed up to that (snapped) point, and
+   * the wire continues from there. Clicking the same point again (a double-click) adds nothing.
+   */
+  #addBend(event) {
+    if (!this.#wireDraft) {
+      return;
+    }
+    const { from, path, bends } = this.#wireDraft;
+    const bend = this.#freeEnd(this.#world(event));
+    const last = path.at(-1) ?? this.pinPosition(from);
+    if (bend.x === last.x && bend.y === last.y) {
+      return;
+    }
+    this.#wireDraft = { from, path: this.#routeNewWire(null, bend).points, bends: [...bends, bend] };
+    this.#renderDraft(bend);
+    this.#emit("wire", { state: "bend", from, bends: bends.length + 1 });
+  }
+
+  /**
+   * An edit while wiring (undo, delete, a nudge) can remove the wire's starting pin, or move it away
+   * from the route its bends have fixed: the wire in progress then ends.
+   */
+  #checkDraft() {
+    if (!this.#wireDraft) {
+      return;
+    }
+    const start = this.pinPosition(this.#wireDraft.from);
+    const [first] = this.#wireDraft.path;
+    if (!start || (first && (first.x !== start.x || first.y !== start.y))) {
+      this.#cancelDraft(start ? "Wire cancelled: its starting pin moved." : "Wire cancelled: its starting pin was removed.");
+    }
   }
 
   /**
@@ -1102,8 +1200,13 @@ export class Workspace extends EventTarget {
     const pinNode = this.#pinUnder(event);
     const target = pinNode ? `${pinNode.dataset.part}:${pinNode.dataset.pin}` : null;
     const valid = target ? this.#validateWire(this.#wireDraft.from, target) === null : null;
-    const end = target ? this.pinPosition(target) : (this.#snapToGrid ? { x: snap(world.x), y: snap(world.y) } : world);
+    const end = target ? this.pinPosition(target) : this.#freeEnd(world);
     this.#renderDraft(end, valid, target);
+  }
+
+  /** Where the wire in progress ends when it is not over a pin: the pointer, on the grid when snapping is on. */
+  #freeEnd(world) {
+    return this.#snapToGrid ? { x: snap(world.x), y: snap(world.y) } : world;
   }
 
   /** Direction a wire leaves or enters the pin `endpoint` ("part:pin"), or null. */
@@ -1116,12 +1219,15 @@ export class Workspace extends EventTarget {
   }
 
   /**
-   * The automatic route of a new wire from pin `from` to pin `to`, or to the
-   * free point `end` while it is drawn (smart routing, geometry.js autoRoute):
-   * clear of unrelated pin pads and existing wires where possible. The
-   * preview and the created wire both come from here, so they are the same.
+   * The route of the wire in progress to pin `to`, or to the free point `end`
+   * while it is drawn: its bends as placed, then the automatic route (smart
+   * routing, geometry.js autoRoute), clear of unrelated pin pads and existing
+   * wires where possible. The preview and the created wire both come from
+   * here, so they are the same.
    */
-  #routeNewWire(from, to, end = this.pinPosition(to)) {
+  #routeNewWire(to, end = this.pinPosition(to)) {
+    const { from, path } = this.#wireDraft;
+    const start = path.at(-1) ?? this.pinPosition(from);
     this.#routeObstacles ??= {
       pads: this.diagram.parts.flatMap((part) => {
         const definition = this.#catalog[part.type];
@@ -1139,17 +1245,22 @@ export class Workspace extends EventTarget {
       }),
       wires: this.diagram.connections.map((connection) => this.#wirePoints(connection)).filter(Boolean),
     };
-    const key = `${from} ${to} ${end.x} ${end.y}`;
+    const key = `${from} ${to} ${end.x} ${end.y} ${pathData(path)}`;
     if (this.#lastRoute?.key !== key || this.#lastRoute.obstacles !== this.#routeObstacles) {
       const others = this.#routeObstacles.pads.filter((pad) => pad.id !== from && pad.id !== to);
-      const route = autoRoute(this.pinPosition(from), end, {
-        fromEscape: this.#pinEscape(from),
+      let route = autoRoute(start, end, {
+        fromEscape: path.length ? null : this.#pinEscape(from),
         toEscape: to ? this.#pinEscape(to) : null,
         pads: others,
         bodies: this.#routeObstacles.bodies,
-        wires: this.#routeObstacles.wires,
+        // Past a bend, the wire also keeps off its own route so far.
+        wires: path.length ? [...this.#routeObstacles.wires, path] : this.#routeObstacles.wires,
         approaches: others.map((pad) => pad.approach).filter(Boolean),
       });
+      if (path.length) {
+        const routing = routingFor(simplify([...path, ...route.points]));
+        route = { routing, points: routeWire(path[0], end, routing) };
+      }
       this.#lastRoute = { key, obstacles: this.#routeObstacles, route };
     }
     return this.#lastRoute.route;

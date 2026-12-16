@@ -56,8 +56,10 @@ export function isTyping(target) {
 /**
  * Wires the shell. `dom` holds the elements; returns the operations the
  * application uses (open the output panel, reveal the inspector, ...).
+ * `resizeCanvas(change)` runs a change that makes the canvas narrower or
+ * wider, so the circuit can keep its zoom and place on screen.
  */
-export function createShell(dom, storage, { onRunHintDone } = {}) {
+export function createShell(dom, storage, { onRunHintDone, resizeCanvas = (change) => change() } = {}) {
   const prefs = readPrefs(storage);
   const save = (changes) => {
     Object.assign(prefs, changes);
@@ -116,13 +118,16 @@ export function createShell(dom, storage, { onRunHintDone } = {}) {
   // --- Inspector -------------------------------------------------------------
 
   let inspectorOpen = initialInspector(prefs);
+  function applyInspector() {
+    dom.simulatorPanel.dataset.inspector = inspectorOpen ? "open" : "closed";
+    dom.inspectorToggle.setAttribute("aria-pressed", String(inspectorOpen));
+    dom.inspectorToggle.title = inspectorOpen ? "Hide the inspector" : "Show the inspector: selection, live pins, firmware image";
+  }
   function setInspector(open) {
     inspectorOpen = open;
-    dom.simulatorPanel.dataset.inspector = open ? "open" : "closed";
-    dom.inspectorToggle.setAttribute("aria-pressed", String(open));
-    dom.inspectorToggle.title = open ? "Hide the inspector" : "Show the inspector: selection, live pins, firmware image";
+    resizeCanvas(applyInspector);
   }
-  setInspector(inspectorOpen);
+  applyInspector();
   dom.inspectorToggle.addEventListener("click", () => {
     setInspector(!inspectorOpen);
     save({ inspector: inspectorOpen });

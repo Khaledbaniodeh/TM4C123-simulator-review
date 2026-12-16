@@ -1,9 +1,9 @@
 /*
  * Add Part placement: a part added from the library lands on free, visible
  * canvas (never on the LaunchPad or another part when there is room), on the
- * grid, selected, without moving the view; repeated additions do not stack.
- * A zoomed-in view with no free space still places the part in view and says
- * that it overlaps. The new part edits, wires, undoes, and persists normally.
+ * grid, selected, at the same zoom; repeated additions do not stack. With no
+ * free space in view it lands beside the circuit and the view pans there. The
+ * new part edits, wires, undoes, and persists normally.
  */
 import { expect, test } from "@playwright/test";
 
@@ -38,7 +38,8 @@ const layout = (page) => page.evaluate(() => {
   return {
     parts: Object.fromEntries([...document.querySelectorAll(".part")].map((el) => [el.dataset.part, box(el.querySelector(".part-hitbox"))])),
     canvas: box(document.querySelector("#circuitCanvas")),
-    view: { ...window.__tm4c.workspace.viewBox },
+    board: box(document.querySelector('.part[data-part="board1"] > .part-hitbox')),
+    zoom: document.querySelector("#zoomValue").textContent,
     positions: Object.fromEntries(window.__tm4c.diagram.parts.map((p) => [p.id, [p.left, p.top]])),
   };
 });
@@ -53,21 +54,30 @@ for (const size of SIZES) {
     const errors = await open(page, size);
     const before = await layout(page);
     const added = [];
+    let fitted = before.zoom;
     for (const [type, id] of [["led", "led1"], ["resistor", "r1"], ["pushbutton", "btn1"], ["led", "led2"], ["potentiometer", "pot1"]]) {
       await addPart(page, type);
       await expect(page.locator(`.part[data-part="${id}"]`)).toHaveCount(1);
       await expect(page.locator(".selection-panel")).toContainText(id); // the new part is selected
       added.push(id);
+      const now = await layout(page);
+      expect(inside(now.parts[id], now.canvas), `${id} visible`).toBe(true);
       if (id === "led1") {
         await page.screenshot({ path: `test-results/add-part-first-${size.width}x${size.height}.png` });
+        // The inspector opened over the right of the canvas: both stay visible.
+        expect(inside(now.board, now.canvas), "the board stays visible").toBe(true);
+        if (size.width < 1280) {
+          // Too narrow for both beside the inspector at this zoom: zoomed out once, as far as they need.
+          expect(parseInt(now.zoom, 10)).toBeLessThan(parseInt(before.zoom, 10));
+          fitted = now.zoom;
+        }
       }
+      expect(now.zoom, `${id}: the zoom does not change`).toBe(fitted);
     }
     const after = await layout(page);
     console.log(`::notice title=add part ${size.width}x${size.height}::${JSON.stringify(Object.fromEntries(added.map((id) => [id, after.positions[id]])))}`);
-    expect(after.view, "the view does not pan or zoom").toEqual(before.view);
     expect(after.positions.board1, "the board does not move").toEqual(before.positions.board1);
     for (const id of added) {
-      expect(inside(after.parts[id], after.canvas), `${id} visible`).toBe(true);
       expect(overlaps(after.parts[id], after.parts.board1), `${id} off the board`).toBe(false);
       for (const other of added.filter((o) => o !== id)) {
         expect(overlaps(after.parts[id], after.parts[other]), `${id} does not overlap ${other}`).toBe(false);
@@ -90,11 +100,16 @@ test("placement is deterministic and respects existing example parts", async ({ 
   }
   expect(inside(first.parts.led2, first.canvas)).toBe(true);
 
-  // Undo, add again: the same spot (deterministic); redo is replaced by the new add.
-  await page.locator("#circuitCanvas").press("Control+z");
-  await expect(page.locator('.part[data-part="led2"]')).toHaveCount(0);
-  await addPart(page, "led");
-  expect((await layout(page)).positions.led2).toEqual(first.positions.led2);
+  // Undo, add again: the same spot for the same view (deterministic; the first add narrowed the view, as it
+  // opened the inspector). Redo is replaced by the new add.
+  const again = [];
+  for (let i = 0; i < 2; i++) {
+    await page.locator("#circuitCanvas").press("Control+z");
+    await expect(page.locator('.part[data-part="led2"]')).toHaveCount(0);
+    await addPart(page, "led");
+    again.push((await layout(page)).positions.led2);
+  }
+  expect(again[1]).toEqual(again[0]);
   expect(errors).toEqual([]);
 });
 
@@ -143,17 +158,18 @@ test("a new part moves, rotates, wires, undoes, redoes, and persists", async ({ 
   expect(errors).toEqual([]);
 });
 
-test("zoomed in with no free space: the part stays in view and the message says it overlaps", async ({ page }) => {
+test("zoomed in with no free space: the part lands beside the board and the view pans to it, at the same zoom", async ({ page }) => {
   const errors = await open(page, { width: 1280, height: 720 });
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 7; i++) { // the LED does not fit between the board and the edge of the view
     await page.getByRole("button", { name: "Zoom in", exact: true }).click();
   }
   const before = await layout(page);
   await addPart(page, "led");
-  await expect(page.locator("#workspaceMessage")).toHaveText("Added into view; no free space, so it overlaps.");
+  await expect(page.locator("#workspaceMessage")).toHaveText("Added beside the circuit; the view moved to show it.");
   const after = await layout(page);
-  expect(after.view).toEqual(before.view);
+  expect(after.zoom).toBe(before.zoom);
   expect(inside(after.parts.led1, after.canvas)).toBe(true);
+  expect(overlaps(after.parts.led1, after.parts.board1)).toBe(false);
   expect(after.positions.led1.every(onGrid)).toBe(true);
   await page.screenshot({ path: "test-results/add-part-crowded-1280x720.png" });
   expect(errors).toEqual([]);

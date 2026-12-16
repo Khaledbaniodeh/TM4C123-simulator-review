@@ -29,10 +29,10 @@ for (const size of SIZES) {
     for (let i = 0; i < 3; i++) {
       await page.getByRole("button", { name: "Zoom out" }).click();
     }
-    const view = await page.evaluate(() => window.__tm4c.workspace.viewBox);
     const fixed = await page.evaluate(() => Object.fromEntries(window.__tm4c.diagram.parts.map((p) => [p.id, [p.left, p.top]])));
 
     await page.evaluate(() => window.__tm4c.workspace.select({ kind: "group", parts: ["led1", "r1"], wires: [] }));
+    const view = await page.evaluate(() => window.__tm4c.workspace.viewBox); // with the inspector open
     await page.locator("#circuitCanvas").focus();
     await page.locator("#circuitCanvas").press("Control+c");
 

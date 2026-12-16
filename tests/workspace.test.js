@@ -16,6 +16,7 @@ import {
   partToWorld,
   pinApproach,
   pinEscape,
+  placeBeside,
   placeInView,
   placementKey,
   pointsToRouting,
@@ -23,6 +24,7 @@ import {
   routingFor,
   rotateQuarter,
   snap,
+  viewBoxShowing,
   wireOverlap,
   zoomViewBox,
 } from "../apps/web/workspace/geometry.js";
@@ -414,6 +416,68 @@ describe("geometry", () => {
     assert.ok(Math.abs(again.x - anchorWorld.x) < 1e-9 && Math.abs(again.y - anchorWorld.y) < 1e-9);
     const fit = fitViewBox({ x: 0, y: 0, width: 100, height: 100 }, 2, 0);
     assert.deepEqual(fit, { x: -50, y: 0, width: 200, height: 100 });
+  });
+
+  it("does not stack placements in a small view: every grid position is used before one repeats", () => {
+    // The LED and resistor of the external LED example, in the view of a 1280x720 window zoomed in twice.
+    const view = { x: -211.2, y: 31.296, width: 193.0567, height: 196.608 };
+    const group = { x: -201.6, y: 105.6, width: 115.2, height: 86.4 };
+    const board = { x: 0, y: 0, width: 192, height: 249.6 };
+    const avoid = new Set();
+    for (let i = 0; i < 20; i++) {
+      const { dx, dy } = placeInView(group, view, { dx: 5000, dy: 5000 }, { obstacles: [board, { ...group, family: true }], avoid });
+      const key = placementKey(group, dx, dy);
+      assert.ok(!avoid.has(key), `placement ${i} is a new spot`);
+      avoid.add(key);
+      const x = group.x + dx;
+      const y = group.y + dy;
+      assert.ok(x >= view.x && y >= view.y && x + group.width <= view.x + view.width && y + group.height <= view.y + view.height, `placement ${i} is visible`);
+    }
+  });
+
+  it("finds a free spot beside the circuit, where the view pans least, when the view has none", () => {
+    const board = { x: 0, y: 0, width: 192, height: 240 };
+    const part = { x: 48, y: 48, width: 28.8, height: 57.6 };
+    const at = (view, obstacles) => {
+      const { dx, dy } = placeBeside(part, view, obstacles);
+      assert.ok(Math.abs(dx / GRID - Math.round(dx / GRID)) < 1e-9 && Math.abs(dy / GRID - Math.round(dy / GRID)) < 1e-9, "on the grid");
+      const box = { ...part, x: part.x + dx, y: part.y + dy };
+      for (const o of obstacles) {
+        const clear = box.x + box.width + GRID <= o.x + 1e-6 || o.x + o.width + GRID <= box.x + 1e-6
+          || box.y + box.height + GRID <= o.y + 1e-6 || o.y + o.height + GRID <= box.y + 1e-6;
+        assert.ok(clear, "clear of every obstacle");
+      }
+      return box;
+    };
+    // Room at the right of the board: no pan.
+    const roomy = { x: -20, y: -20, width: 300, height: 280 };
+    const free = at(roomy, [board]);
+    assert.equal(viewBoxShowing(roomy, free), roomy);
+    // That column is taken: the view pans, at the same scale, until the new part shows.
+    const tight = { x: -20, y: -20, width: 260, height: 280 };
+    const column = { x: 201.6, y: -19.2, width: 38.4, height: 278.4 };
+    const beside = at(tight, [board, column]);
+    const view = viewBoxShowing(tight, beside);
+    assert.notEqual(view, tight);
+    assert.deepEqual([view.width, view.height], [260, 280]);
+    // Zoomed in on the board, which covers the view: past its nearest edge.
+    const zoomed = { x: 100, y: 60, width: 80, height: 80 };
+    assert.ok(Math.abs(at(zoomed, [board]).x - 201.6) < 1e-6);
+  });
+
+  it("shows bounds with the smallest change of view: none, a pan, or a zoom out only when they do not fit", () => {
+    const view = { x: 0, y: 0, width: 400, height: 200 };
+    // Already inside, even right at the edge: nothing moves.
+    assert.equal(viewBoxShowing(view, { x: 300, y: 100, width: 100, height: 100 }, 10), view);
+    // Cut off at the right: panned just enough to show it with the margin; the size (the zoom) stays.
+    assert.deepEqual(viewBoxShowing(view, { x: 350, y: 50, width: 100, height: 50 }, 10), { x: 60, y: 0, width: 400, height: 200 });
+    // Cut off at the top left.
+    assert.deepEqual(viewBoxShowing(view, { x: -30, y: -20, width: 50, height: 50 }, 10), { x: -40, y: -30, width: 400, height: 200 });
+    // Too wide for this zoom: enlarged to fit with the margin, same proportions.
+    const wide = viewBoxShowing(view, { x: 0, y: 0, width: 480, height: 100 }, 10);
+    assert.deepEqual(wide, { x: -10, y: -10, width: 500, height: 250 });
+    // Fits, but without room for the whole margin: still only panned.
+    assert.deepEqual(viewBoxShowing(view, { x: 350, y: 50, width: 396, height: 100 }, 10), { x: 348, y: 0, width: 400, height: 200 });
   });
 });
 

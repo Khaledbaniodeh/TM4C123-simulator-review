@@ -471,7 +471,8 @@ export function editableSegment(points, segment) {
  *   2. the first visible, unused, collision-free spot in rings around the
  *      middle of the view (down-right first);
  *   3. crowded view: the visible, unused spot with the least overlap (the
- *      earliest in the same ring order on ties);
+ *      earliest in the same ring order on ties); once all of those are used,
+ *      the same on every grid position;
  *   4. nothing fits (items larger than the view): centered, or aligned to
  *      the view's top-left margin.
  * With no obstacles this is exactly the visibility-only placement.
@@ -552,7 +553,50 @@ export function placeInView(bounds, view, preferred, {
   if (best) {
     return { dx: best.dx, dy: best.dy, relocated: true, crowded: true };
   }
+  if (step > grid && bounds.width <= inner.width && bounds.height <= inner.height) {
+    // A small view soon has every spot of the rings used: look at every grid position before stacking.
+    return placeInView(bounds, view, preferred, { margin, grid, step: grid, avoid, obstacles, clearance, inPlace });
+  }
   return { ...center, relocated: true, crowded: true };
+}
+
+/**
+ * The free spot for a new item when the view has none left: on the grid, clear of every obstacle,
+ * where the view has to pan least to show it (see viewBoxShowing), then nearest to the middle of the
+ * view. There always is one: the search reaches past the view and every obstacle. Returns the offset
+ * { dx, dy }.
+ */
+export function placeBeside(bounds, view, obstacles, { margin = GRID, grid = GRID, clearance = GRID } = {}) {
+  const around = unionBounds([view, ...obstacles]);
+  const first = {
+    x: Math.floor((around.x - clearance - bounds.width - bounds.x) / grid),
+    y: Math.floor((around.y - clearance - bounds.height - bounds.y) / grid),
+  };
+  const last = {
+    x: Math.ceil((around.x + around.width + clearance - bounds.x) / grid),
+    y: Math.ceil((around.y + around.height + clearance - bounds.y) / grid),
+  };
+  const outside = (start, size, viewStart, viewSize) =>
+    Math.max(viewStart + margin - start, start + size + margin - viewStart - viewSize, 0);
+  let best = null;
+  for (let iy = first.y; iy <= last.y; iy++) {
+    for (let ix = first.x; ix <= last.x; ix++) {
+      const x = bounds.x + ix * grid;
+      const y = bounds.y + iy * grid;
+      const taken = obstacles.some((o) =>
+        Math.min(x + bounds.width, o.x + o.width + clearance) - Math.max(x, o.x - clearance) > 1e-6
+        && Math.min(y + bounds.height, o.y + o.height + clearance) - Math.max(y, o.y - clearance) > 1e-6);
+      if (taken) {
+        continue;
+      }
+      const pan = Math.hypot(outside(x, bounds.width, view.x, view.width), outside(y, bounds.height, view.y, view.height));
+      const off = Math.hypot(x + bounds.width / 2 - view.x - view.width / 2, y + bounds.height / 2 - view.y - view.height / 2);
+      if (!best || pan < best.pan - 1e-6 || (pan < best.pan + 1e-6 && off < best.off - 1e-6)) {
+        best = { dx: ix * grid, dy: iy * grid, pan, off };
+      }
+    }
+  }
+  return { dx: best.dx, dy: best.dy };
 }
 
 /** Key of the position of `bounds` moved by (dx, dy), for placeInView's `avoid`. */
@@ -591,6 +635,29 @@ export function zoomViewBox(viewBox, factor, anchor, limits = { minWidth: 60, ma
 
 export function panViewBox(viewBox, dxWorld, dyWorld) {
   return { ...viewBox, x: viewBox.x - dxWorld, y: viewBox.y - dyWorld };
+}
+
+/**
+ * A viewBox that shows all of `bounds`, changed as little as possible: the same one when they are
+ * already inside it, otherwise panned just enough to show them plus `margin` (less where there is no
+ * room for it), and enlarged (zoomed out) only when they do not fit at this scale.
+ */
+export function viewBoxShowing(viewBox, bounds, margin = GRID) {
+  const { x, y, width, height } = viewBox;
+  if (bounds.x >= x && bounds.y >= y && bounds.x + bounds.width <= x + width && bounds.y + bounds.height <= y + height) {
+    return viewBox;
+  }
+  const fits = bounds.width <= width && bounds.height <= height;
+  const mx = fits ? Math.min(margin, (width - bounds.width) / 2) : margin;
+  const my = fits ? Math.min(margin, (height - bounds.height) / 2) : margin;
+  const need = { x: bounds.x - mx, y: bounds.y - my, width: bounds.width + mx * 2, height: bounds.height + my * 2 };
+  const factor = fits ? 1 : Math.max(need.width / width, need.height / height, 1);
+  const size = { width: width * factor, height: height * factor };
+  return {
+    x: clamp(x, need.x + need.width - size.width, need.x),
+    y: clamp(y, need.y + need.height - size.height, need.y),
+    ...size,
+  };
 }
 
 /** Smallest viewBox with the element's aspect ratio that contains `bounds` plus `margin`. */
