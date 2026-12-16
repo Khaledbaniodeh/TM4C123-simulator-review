@@ -100,6 +100,16 @@
   letter-spacing: 0.08em;
 }
 
+.lcd-pad {
+  fill: #e3b94f;
+  stroke: #2a1f06;
+  stroke-width: 0.5;
+}
+
+.lcd-pad-hole {
+  fill: #20262c;
+}
+
 .lcd-cell {
   fill: rgba(0, 40, 0, 0.12);
 }
