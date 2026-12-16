@@ -1495,6 +1495,7 @@ async function startSession() {
   state.board = createBoardState();
   state.appliedDrives.clear();
   state.appliedAnalog.clear();
+  switchesSent = Promise.resolve(); // never wait for an unanswered request of an earlier run
   syncLcds({ restart: true });
   state.busy = "starting";
   state.session = { id: null, state: "starting", stream: null };
@@ -1575,15 +1576,28 @@ async function stop() {
   render();
 }
 
-async function sendInput(name, pressed) {
-  if (!state.session.id) {
+/** Resolves when the last SW1/SW2 change has been answered. */
+let switchesSent = Promise.resolve();
+
+/**
+ * Sends SW1/SW2 changes one at a time. Requests sent together can arrive in
+ * either order, and a release handled before its press leaves the switch down.
+ */
+function sendInput(name, pressed) {
+  const sessionId = state.session.id;
+  if (!sessionId) {
     return;
   }
-  try {
-    await api(`/api/sessions/${state.session.id}/input`, { body: { input: name, pressed } });
-  } catch (error) {
-    log(`Input ${name} failed: ${error.message}`, "error", undefined, { category: "input" });
-  }
+  switchesSent = switchesSent.then(async () => {
+    if (state.session.id !== sessionId || !simulationLive()) {
+      return; // that run ended while this change waited
+    }
+    try {
+      await api(`/api/sessions/${sessionId}/input`, { body: { input: name, pressed } });
+    } catch (error) {
+      log(`Input ${name} failed: ${error.message}`, "error", undefined, { category: "input" });
+    }
+  });
 }
 
 async function drivePin(pin, level) {
