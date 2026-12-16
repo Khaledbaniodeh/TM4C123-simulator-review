@@ -1526,6 +1526,20 @@ button.problem-row:hover .problem-message {
   color: var(--text);
 }
 
+.help-table {
+  width: 100%;
+  margin-top: var(--space-2);
+  border-collapse: collapse;
+}
+
+.help-table th,
+.help-table td {
+  padding: 3px 8px 3px 0;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--border);
+}
+
 .shortcut-list {
   display: grid;
   grid-template-columns: auto 1fr;

@@ -1,0 +1,11 @@
+{
+  "id": "lab5-rgb",
+  "title": "Q — Lab 5 example 2: red, blue, green (assembly)",
+  "summary": "ENCS4110 Experiment 5 example 2. Keil's assembler (AREA, EXPORT, PROC, EQU) cannot run here, so only the directives were changed to GNU ones; the instructions are the lab's.",
+  "experiment": 5,
+  "expected": "the LED shows red, blue, green, each for about 0.6 s of simulated time (10,000,000 passes of about 3 clocks at 50 MHz)",
+  "inputs": [],
+  "files": [
+    "main.s"
+  ]
+}

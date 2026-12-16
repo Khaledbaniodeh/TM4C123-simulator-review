@@ -554,7 +554,7 @@ function filesChanged() {
 }
 
 function addFile() {
-  const ask = "Name of the new file (.c or .h), for example lcd.c:";
+  const ask = "Name of the new file (.c, .h or .s), for example lcd.c:";
   let name = window.prompt(ask, "")?.trim();
   while (name) {
     const files = [...currentFiles(), { name, text: "" }];
@@ -617,7 +617,7 @@ function updateLineNumbers() {
  * (c-highlight.js), kept at the same scroll position.
  */
 function renderCodeColours() {
-  elements.codeHighlight.innerHTML = highlightHtml(elements.editor.value);
+  elements.codeHighlight.innerHTML = highlightHtml(elements.editor.value, state.openFile);
   syncCodeColours();
 }
 

@@ -5,7 +5,8 @@
  * names, and function names) and rendered as HTML for a layer drawn under
  * the editor's transparent text. Text is only ever escaped, never
  * interpreted; the layer has exactly the characters of the source, so it
- * lines up with the textarea character for character.
+ * lines up with the textarea character for character. Files ending in .s are
+ * coloured as GNU assembly.
  */
 
 const KEYWORDS = new Set([
@@ -138,12 +139,43 @@ export function tokenize(source) {
   return tokens;
 }
 
+/** Comment, string, directive (.word), number, or name (is it a label?); then white space and anything else. */
+const ASSEMBLY = /(\/\*[\s\S]*?(?:\*\/|$)|(?:@|\/\/)[^\n]*)|("(?:\\.|[^"\\\n])*"?)|(\.\w+)|(\d\w*)|([A-Za-z_$][\w.$]*)(?=([ \t]*:)?)|\s+|./gs;
+const REGISTER = /^(?:r(?:1[0-5]|[0-9])|sp|lr|pc|[ax]psr)$/i;
+
+/** The same for GNU assembly: instructions are keywords, registers types, and labels functions. */
+export function tokenizeAssembly(source) {
+  const tokens = [];
+  let instructionNext = true; // at the start of a statement, or after its label
+  for (const [text, comment, string, directive, number, name, label] of source.matchAll(ASSEMBLY)) {
+    let kind = "plain";
+    if (comment || string || directive || number) {
+      kind = comment ? "comment" : string ? "string" : directive ? "preprocessor" : "number";
+    } else if (name) {
+      if (instructionNext) {
+        kind = label ? "function" : "keyword";
+      } else if (REGISTER.test(name)) {
+        kind = "type";
+      } else if (name.length > 1 && /^[A-Z][A-Z0-9_]*$/.test(name)) {
+        kind = "constant";
+      }
+    }
+    if (/[\n;]/.test(text) && kind === "plain") {
+      instructionNext = true;
+    } else if (kind !== "comment" && kind !== "function" && text !== ":" && /\S/.test(text)) {
+      instructionNext = false;
+    }
+    tokens.push({ kind, text });
+  }
+  return tokens;
+}
+
 const ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 const escapeHtml = (text) => text.replace(/[&<>"']/g, (ch) => ESCAPES[ch]);
 
 /** HTML for the colouring layer; a final newline gets a space so the layer is as tall as the textarea. */
-export function highlightHtml(source) {
-  const html = tokenize(source)
+export function highlightHtml(source, fileName = "main.c") {
+  const html = (fileName.endsWith(".s") ? tokenizeAssembly : tokenize)(source)
     .map(({ kind, text }) => (kind === "plain" ? escapeHtml(text) : `<span class="tok-${kind}">${escapeHtml(text)}</span>`))
     .join("");
   return source.endsWith("\n") || source === "" ? `${html} ` : html;

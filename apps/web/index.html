@@ -272,12 +272,26 @@
         </button>
       </div>
       <ol class="help-steps">
-        <li><strong>Pick an example</strong> or write your own firmware in <code>main.c</code>. The + next to the tab adds files such as <code>lcd.c</code> and <code>lcd.h</code>.</li>
+        <li><strong>Pick an example</strong> or write your own firmware in <code>main.c</code>. The + next to the tab adds files such as <code>lcd.c</code> and <code>lcd.h</code>, or <code>main.s</code> for assembly.</li>
         <li><strong>Press ▶ Run.</strong> GCC compiles your code; Renode runs the ELF on a simulated TM4C123.</li>
         <li><strong>Interact:</strong> hold SW1/SW2 or a button, turn a potentiometer, watch LEDs and the LCD.</li>
         <li><strong>Build circuits:</strong> <em>Add Part</em>, then drag from one pin to another to wire them.</li>
         <li><strong>Errors</strong> open in <em>Problems</em>; click one to jump to its line (F8 for the next).</li>
       </ol>
+      <h3>Assembly from Keil (Lab 5)</h3>
+      <p>Code for Keil's assembler cannot be built here: the simulator uses GCC, and its assembler reads other directives. The instructions stay the same. Examples P and Q are the Lab 5 programs already converted; for your own code, use a file ending in <code>.s</code> and change:</p>
+      <table class="help-table">
+        <thead><tr><th scope="col">Keil</th><th scope="col">GCC</th></tr></thead>
+        <tbody>
+          <tr><td><code>; comment</code></td><td><code>@ comment</code></td></tr>
+          <tr><td><code>RED EQU 2</code></td><td><code>.equ RED, 2</code></td></tr>
+          <tr><td><code>AREA …</code>, <code>THUMB</code></td><td><code>.syntax unified</code>, <code>.text</code>, <code>.thumb</code></td></tr>
+          <tr><td><code>EXPORT __main</code></td><td><code>.global main</code></td></tr>
+          <tr><td><code>__main PROC</code></td><td><code>.thumb_func</code>, then <code>main:</code></td></tr>
+          <tr><td><code>loop</code> (a label)</td><td><code>loop:</code></td></tr>
+          <tr><td><code>ENDP</code>, <code>END</code></td><td>leave out</td></tr>
+        </tbody>
+      </table>
       <h3>Keyboard shortcuts</h3>
       <dl class="shortcut-list">
         <dt><kbd>Ctrl</kbd>+<kbd>Enter</kbd></dt><dd>Run (or resume)</dd>
