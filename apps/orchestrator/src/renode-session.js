@@ -81,12 +81,20 @@ class FileTail {
   #handle;
   #offset = 0;
   #remainder = "";
+  #reading = Promise.resolve();
 
   constructor(handle) {
     this.#handle = handle;
   }
 
-  async readLines() {
+  /** One read at a time: overlapping reads would start at the same offset and repeat or break lines. */
+  readLines() {
+    const lines = this.#reading.then(() => this.#read());
+    this.#reading = lines.catch(() => {});
+    return lines;
+  }
+
+  async #read() {
     const { size } = await this.#handle.stat();
     if (size <= this.#offset) {
       return [];
@@ -403,10 +411,9 @@ export class RenodeSession extends EventEmitter {
       throw new RangeError(`Analog voltage out of range: ${volts}`);
     }
     const millivolts = volts === null ? -1 : Math.round(volts * 1000);
-    for (const adc of ["adc0", "adc1"]) {
-      await this.command(`sysbus.${adc} SetAnalogInputMillivolts ${channel} ${millivolts}`);
-    }
-    await this.poll();
+    // Queued together, so no simulation step runs between them and both ADCs see the new voltage at the same moment.
+    // The caller can then announce the input before any event that it causes: those come with the next step.
+    await Promise.all(["adc0", "adc1"].map((adc) => this.command(`sysbus.${adc} SetAnalogInputMillivolts ${channel} ${millivolts}`)));
   }
 
   /** Sets the die temperature seen by the ADC's internal sensor. */
@@ -415,10 +422,7 @@ export class RenodeSession extends EventEmitter {
       throw new RangeError(`Temperature out of range: ${celsius}`);
     }
     const millidegrees = Math.round(celsius * 1000);
-    for (const adc of ["adc0", "adc1"]) {
-      await this.command(`sysbus.${adc} SetDieTemperatureMillidegrees ${millidegrees}`);
-    }
-    await this.poll();
+    await Promise.all(["adc0", "adc1"].map((adc) => this.command(`sysbus.${adc} SetDieTemperatureMillidegrees ${millidegrees}`)));
   }
 
   /** Resolved logical state of a pin as reported by the GPIO model. */

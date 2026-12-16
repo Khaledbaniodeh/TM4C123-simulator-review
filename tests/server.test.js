@@ -51,7 +51,8 @@ async function waitForMessage(sessionId, predicate, timeoutMs = 60_000) {
     clearTimeout(timer);
     controller.abort();
   }
-  throw new Error(`Timed out waiting for message; received ${messages.length} messages`);
+  const last = messages.filter((m) => m.type !== "session-status").slice(-8).map((m) => JSON.stringify(m.event ?? m));
+  throw new Error(`Timed out waiting for message; received ${messages.length} messages, the last ones:\n${last.join("\n")}`);
 }
 
 const pf1 = (level) => (m) =>
