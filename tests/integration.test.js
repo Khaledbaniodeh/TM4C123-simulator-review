@@ -214,6 +214,72 @@ describe("execution: GPIOF PF1 vertical slice", { timeout: 600_000 }, () => {
     });
   });
 
+  it("a pin toggled without a delay: every toggle happens, the reports stay few and end at the real level", async () => {
+    const source = `#include "TM4C123.h"
+volatile uint32_t g_toggles, g_wrong, g_edges;
+void GPIOF_Handler(void) { GPIOF->ICR = 4u; g_edges++; }
+int main(void)
+{
+    SYSCTL->RCGCGPIO |= (1u << 5);
+    while ((SYSCTL->PRGPIO & (1u << 5)) == 0u) { }
+    GPIOF->DIR |= 0x0Eu; GPIOF->DEN |= 0x0Eu;
+    GPIOF->IBE |= 4u; GPIOF->IM |= 4u; NVIC_EnableIRQ(GPIOF_IRQn);  /* PF2: an interrupt per edge */
+    for (uint32_t i = 0u; i < 100001u; i++)
+    {
+        uint32_t before = GPIOF->DATA & 2u;
+        GPIOF->DATA ^= 2u;
+        if ((GPIOF->DATA & 2u) == before) { g_wrong++; }
+        g_toggles++;
+        if (i % 10000u == 0u) { GPIOF->DATA ^= 4u; }
+    }
+    GPIOF->DATA |= 8u;                                              /* PF3: done */
+    for (;;) { }
+}
+`;
+    await withFirmware(source, async (session, { elf }) => {
+      const count = (name) => session.readWord(elf.symbolTable[name]);
+      for (let step = 0; step < 40 && lastLevel(session.events, "PF3") !== 1; step += 1) {
+        await session.runFor(7n * MS);
+        const level = await session.pinState("F", 1);
+        assert.equal(lastLevel(session.events, "PF1"), level === "high" ? 1 : 0, "the last report is the pin's level");
+      }
+      assert.equal(await count("g_toggles"), 100_001);
+      assert.equal(await count("g_wrong"), 0, "the firmware reads back every toggle");
+      assert.equal(await count("g_edges"), 11, "every PF2 edge interrupts");
+      assert.equal(await session.pinState("F", 1), "high", "an odd number of toggles");
+
+      const pf1 = pinChanges(session.events, "PF1").length;
+      assert.ok(pf1 > 500 && pf1 < 800, `${pf1} PF1 reports for 100001 toggles`);
+      assert.equal(pinChanges(session.events, "PF2").filter((e) => e.drive === "output").length, 12, "a slow pin keeps all its reports");
+      const summaries = session.events.filter((e) => e.type === "pin-changes-summarized");
+      assert.deepEqual(summaries.map((e) => e.pin.pinId), ["PF1"]);
+      assert.match(summaries[0].detail, /^PF1 changes faster than the page can show/);
+    });
+  });
+
+  it("a pin changing as fast as an LCD needs is reported change by change", async () => {
+    const source = `#include "TM4C123.h"
+volatile uint32_t g_toggles;
+int main(void)
+{
+    SYSCTL->RCGCGPIO |= (1u << 5);
+    while ((SYSCTL->PRGPIO & (1u << 5)) == 0u) { }
+    GPIOF->DIR |= 2u; GPIOF->DEN |= 2u;
+    SysTick->LOAD = 650u - 1u; SysTick->VAL = 0u; SysTick->CTRL = 5u;   /* 13 us: 77 changes per ms */
+    for (;;) { while ((SysTick->CTRL & (1u << 16)) == 0u) { } GPIOF->DATA ^= 2u; g_toggles++; }
+}
+`;
+    await withFirmware(source, async (session, { elf }) => {
+      await session.runFor(60n * MS);
+      const toggles = await session.readWord(elf.symbolTable.g_toggles);
+      assert.ok(toggles > 2_000, `${toggles} toggles`);
+      const reports = pinChanges(session.events, "PF1").filter((e) => e.drive === "output");
+      assert.ok(Math.abs(reports.length - 1 - toggles) <= 1, `${reports.length} reports for ${toggles} toggles and the first level`);
+      assert.ok(reports.every((e, i) => e.level === i % 2), "in order, none missing");
+      assert.ok(!session.events.some((e) => e.type === "pin-changes-summarized"));
+    });
+  });
+
   it("reports unsupported, unimplemented, and reserved accesses instead of silently accepting them", async () => {
     await withFirmware(await fixtureSource("unsupported-access.c"), async (session) => {
       await session.runFor(10n * MS);

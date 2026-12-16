@@ -26,6 +26,14 @@
 //     pins without an analog function, ADC/uDMA triggers, AHB aperture,
 //     drive-strength and slew effects, peripheral/PrimeCell ID registers.
 //
+// Reporting: every pin change is simulated, and reported as it happens. A
+// program that toggles a pin without a delay makes millions of changes per
+// second, which no viewer can show and which flood the event stream. A pin
+// that changes more than MaxChangesPerWindow times within WindowNs of virtual
+// time (an HD44780 at full speed needs about 400) is therefore reported once
+// per window until it slows down, and whenever the machine pauses (at the end
+// of every run step), so the last reported level is always the pin's level.
+//
 using System;
 using System.Text;
 
@@ -82,6 +90,13 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
             levels = new PinLevel[PinCount];
             drives = new string[PinCount];
             systemControl.GpioClocksChanged += () => Update();
+            machine.StateChanged += (_, change) =>
+            {
+                if(change.CurrentState == MachineStateChangedEventArgs.State.Paused)
+                {
+                    EmitPinChanges(unreportedPins);
+                }
+            };
             ResetRegisters();
             Resolve(emitChanges: false);
             EmitSnapshot("power-on");
@@ -98,6 +113,8 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
             ResetRegisters();
             Update();
             EmitSnapshot("reset");
+            unreportedPins = 0; // the snapshot has every level
+            Array.Clear(changeRates, 0, PinCount);
         }
 
         public uint ReadDoubleWord(long offset)
@@ -477,11 +494,60 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
 
             if(emitChanges)
             {
-                EmitPinChanges(changedPins);
+                EmitPinChanges(PinsToReport(changedPins));
                 floatingReadReported &= ~(inputValue ^ newInput);
                 UpdateInterrupts(inputValue, newInput);
             }
             inputValue = newInput;
+        }
+
+        /// <summary>The changed pins to report now; the others are changing too fast and are reported later.</summary>
+        private uint PinsToReport(uint changedPins)
+        {
+            if(changedPins == 0)
+            {
+                return 0;
+            }
+            var now = machine.LocalTimeSource.ElapsedVirtualTime.TotalNanoseconds;
+            for(var pin = 0; pin < PinCount; pin++)
+            {
+                var bit = 1u << pin;
+                if((changedPins & bit) == 0)
+                {
+                    continue;
+                }
+                ref var rate = ref changeRates[pin];
+                if(now - rate.WindowStartNs >= WindowNs)
+                {
+                    rate.Fast = rate.Changes > MaxChangesPerWindow && now - rate.WindowStartNs < 2 * WindowNs;
+                    rate.WindowStartNs = now;
+                    rate.Changes = 0;
+                }
+                rate.Changes++;
+                if(!rate.Fast && rate.Changes > MaxChangesPerWindow)
+                {
+                    rate.Fast = true;
+                    AnnounceSummary(pin, ref rate);
+                }
+                if(rate.Fast && rate.Changes > 1) // the first change of each window is reported
+                {
+                    unreportedPins |= bit;
+                    changedPins &= ~bit;
+                }
+            }
+            return changedPins;
+        }
+
+        private void AnnounceSummary(int pin, ref ChangeRate rate)
+        {
+            if(rate.Announced)
+            {
+                return;
+            }
+            rate.Announced = true;
+            TM4C123EventSink.Emit(machine, "pin-changes-summarized",
+                "\"pin\":{\"partId\":\"board1\",\"pinId\":" + TM4C123EventSink.Str(pinPrefix + pin) + "}" +
+                ",\"detail\":" + TM4C123EventSink.Str($"{pinPrefix}{pin} changes faster than the page can show (more than {MaxChangesPerWindow} times in {WindowNs / 1_000_000} ms of simulated time). The program runs as written, but only some of the changes are shown. Add a delay to see each one."));
         }
 
         /// <summary>
@@ -496,6 +562,7 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
             {
                 return;
             }
+            unreportedPins &= ~changedPins;
             updateCount++;
             var size = 0;
             for(var pin = 0; pin < PinCount; pin++)
@@ -663,7 +730,9 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
         private uint reportedAlternateFunctions;
         private uint floatingReadReported;
         private bool irqAsserted;
+        private uint unreportedPins;
 
+        private readonly ChangeRate[] changeRates = new ChangeRate[PinCount];
         private readonly PinLevel[] levels;
         private readonly string[] drives;
         private readonly uint protectedPins;
@@ -676,9 +745,20 @@ namespace Antmicro.Renode.Peripherals.GPIOPort
         private readonly string pinPrefix;
 
         private const int PinCount = 8;
+        private const int MaxChangesPerWindow = 500;
+        private const ulong WindowNs = 5_000_000;
         private const long DataApertureEnd = 0x400;
         private const uint UnlockKey = 0x4C4F434B;
         private const string PortNames = "ABCDEF";
+
+        /// <summary>How often one pin changed in the current window.</summary>
+        private struct ChangeRate
+        {
+            public ulong WindowStartNs;
+            public int Changes;
+            public bool Fast;
+            public bool Announced;
+        }
 
         private enum PinLevel
         {

@@ -78,6 +78,18 @@ describe("console log", () => {
     assert.equal(grown.at(-1).count, 2);
   });
 
+  it("folding a full log of pin changes stays fast enough to redraw while it grows", () => {
+    const log = new ConsoleLog();
+    for (let i = 0; i < 5000; i++) {
+      pin(log, `PF${1 + (i % 3)}`, i % 2 ? "LOW" : "HIGH");
+    }
+    const started = performance.now();
+    const { rows } = consoleRows(log.entries, filter({ view: "compact" }));
+    const elapsed = performance.now() - started;
+    assert.deepEqual(rows.map((r) => [r.message, r.count]), [["GPIO: 5000 pin changes (PF1, PF2, PF3); latest PF2 → LOW (GPIO output)", 5000]]);
+    assert.ok(elapsed < 100, `${elapsed.toFixed(0)} ms`); // it took 600 ms when the text was built per change
+  });
+
   it("shows the newest rows when there are more than the limit", () => {
     const log = new ConsoleLog();
     for (let i = 0; i < 30; i++) {
