@@ -194,6 +194,9 @@ const lcd1602 = {
     const lcd = state.lcd ?? null;
     const labels = LCD_PINS.map((name, index) =>
       `<text x="${(2 + index) * G}" y="${1.45 * G}" class="pin-silk">${name}</text>`).join("");
+    // The module's header holes: where its wires connect (as wide as the smallest click target, canvas.js).
+    const pads = lcd1602.pins.map(({ x, y }) =>
+      `<circle cx="${x}" cy="${y}" r="${0.32 * G}" class="lcd-pad" /><circle cx="${x}" cy="${y}" r="${0.12 * G}" class="lcd-pad-hole" />`).join("");
     const cells = [];
     for (let row = 0; row < 2; row++) {
       for (let col = 0; col < 16; col++) {
@@ -220,6 +223,7 @@ const lcd1602 = {
       <g class="part-lcd" role="img" aria-label="${escapeXml(label)}"
          data-row0="${escapeXml(lcd?.powered ? lcd.rows[0] : "")}" data-row1="${escapeXml(lcd?.powered ? lcd.rows[1] : "")}">
         <rect x="0" y="0" width="${34 * G}" height="${14 * G}" rx="4" fill="#1d6b3a" stroke="#0f3f22" stroke-width="1" />
+        ${pads}
         ${labels}
         <rect x="${2.6 * G}" y="${3.4 * G}" width="${28.8 * G}" height="${9.2 * G}" rx="3" fill="#20262c" />
         <rect x="${3.4 * G}" y="${4.4 * G}" width="${27.2 * G}" height="${7.2 * G}" rx="2" class="lcd-screen${screenClass}" />
