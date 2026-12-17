@@ -646,12 +646,11 @@ export class Workspace extends EventTarget {
       if (point) {
         element("circle", { class: "mark-pin", "data-tone": pinTone, "data-at": at, cx: point.x, cy: point.y, r: GRID * 0.62 }, layer);
         if (label) {
-          // Below a part's pin; beside a header pin, on the side where the board ends, so its neighbours stay readable.
-          const board = this.#isBoard(splitEndpoint(at).partId) && findPart(this.diagram, splitEndpoint(at).partId);
-          const left = board && point.x < board.left + this.#catalog[board.type].size.width / 2;
-          const place = board
-            ? { x: point.x + GRID * (left ? -0.9 : 0.9), y: point.y + GRID * 0.35, "text-anchor": left ? "end" : "start" }
-            : { x: point.x, y: point.y + GRID * 1.6, "text-anchor": "middle" };
+          // Beside the pin, on the side where its part ends, so that neighbouring pins stay readable.
+          const part = findPart(this.diagram, splitEndpoint(at).partId);
+          const { x, width } = partBounds(part, this.#catalog[part.type].size);
+          const left = point.x < x + width / 2;
+          const place = { x: point.x + GRID * (left ? -0.9 : 0.9), y: point.y + GRID * 0.35, "text-anchor": left ? "end" : "start" };
           element("text", { class: "mark-label", "data-tone": pinTone, ...place }, layer).textContent = label;
         }
       }
