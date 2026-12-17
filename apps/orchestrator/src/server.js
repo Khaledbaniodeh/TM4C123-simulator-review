@@ -51,6 +51,8 @@ const MAX_BODY_BYTES = 128 * 1024;
 const MAX_BUILDS = 4;
 /** Unsent event-stream data above which the simulation waits for its viewer. */
 const MAX_UNSENT_BYTES = 1_000_000;
+/** Messages kept of the running session, for a page that connects again. */
+const MAX_HISTORY = 10_000;
 
 const STATIC_TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -153,26 +155,61 @@ async function evictBuilds() {
 // Simulation sessions
 // ---------------------------------------------------------------------------
 
-class ActiveSimulation {
+export class ActiveSimulation {
   constructor(buildId) {
     this.id = randomUUID();
     this.buildId = buildId;
     this.session = null;
     this.state = "starting";
     this.clients = new Set();
-    this.history = [];
+    this.history = []; // the newest messages as sent; the last one has the number lastId
+    this.lastId = 0;
+    this.leftId = 0; // lastId when the last viewer left
     this.loop = null;
     this.error = null;
   }
 
+  /** Sends a message to every viewer. Messages are numbered 1, 2, 3, … (`id`), so that a page can ask for what it missed. */
   broadcast(message) {
-    this.history.push(message);
-    if (this.history.length > 5_000) {
-      this.history.splice(0, this.history.length - 5_000);
+    const payload = `data: ${JSON.stringify({ id: ++this.lastId, ...message })}\n\n`;
+    this.history.push(payload);
+    if (this.history.length > MAX_HISTORY) {
+      this.history.splice(0, this.history.length - MAX_HISTORY);
     }
-    const payload = `data: ${JSON.stringify(message)}\n\n`;
     for (const client of this.clients) {
       client.write(payload);
+    }
+  }
+
+  /** Adds a viewer: first the messages after number `after` (0: all of them), then the new ones as they come. */
+  connect(client, after) {
+    if (after > 0) {
+      // This page was connected before: that connection is broken, even if the network has not reported it yet.
+      for (const old of this.clients) {
+        old.destroy();
+      }
+    }
+    const dropped = this.lastId - this.history.length;
+    if (after < dropped) {
+      client.write(`data: ${JSON.stringify({ id: dropped, type: "messages-missed", count: dropped - after })}\n\n`);
+    }
+    for (const payload of this.history.slice(Math.max(0, after - dropped))) {
+      client.write(payload);
+    }
+    this.clients.add(client);
+    client.on("close", () => {
+      this.clients.delete(client);
+      this.leftId = this.lastId;
+    });
+  }
+
+  /**
+   * Waits while nobody is connected and half of the history is new since then,
+   * so that a page whose connection broke still gets everything it missed.
+   */
+  async viewerCanCatchUp() {
+    while (this.state === "running" && this.clients.size === 0 && this.lastId - this.leftId > MAX_HISTORY / 2) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
     }
   }
 
@@ -241,6 +278,7 @@ class ActiveSimulation {
         this.status({ realTimeFactor: Math.min(1, virtualElapsedMs / wallElapsedMs) });
         this.session.events.length = 0; // sent above; a long run must not keep them all
         await this.viewersCaughtUp();
+        await this.viewerCanCatchUp();
         if (virtualElapsedMs > wallElapsedMs) {
           await new Promise((resolve) => setTimeout(resolve, virtualElapsedMs - wallElapsedMs));
         }
@@ -449,17 +487,19 @@ async function handleApi(request, response, url) {
       return sendJson(response, 404, { error: "Unknown session" });
     }
 
+    if (request.method === "GET" && !parts[3]) {
+      return sendJson(response, 200, { state: simulation.state });
+    }
+
     if (request.method === "GET" && parts[3] === "events") {
       response.writeHead(200, {
         "content-type": "text/event-stream; charset=utf-8",
         "cache-control": "no-store",
         connection: "keep-alive",
       });
-      for (const message of simulation.history) {
-        response.write(`data: ${JSON.stringify(message)}\n\n`);
-      }
-      simulation.clients.add(response);
-      request.on("close", () => simulation.clients.delete(response));
+      // ?after=N: the page was connected before and has the messages up to number N.
+      const after = Number(url.searchParams.get("after"));
+      simulation.connect(response, Number.isSafeInteger(after) && after > 0 ? after : 0);
       return;
     }
 

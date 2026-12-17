@@ -20,13 +20,13 @@ async function post(path, body, headers = {}) {
   return { status: response.status, body: await response.json() };
 }
 
-/** Collects SSE messages until `predicate` matches or the timeout expires. */
-async function waitForMessage(sessionId, predicate, timeoutMs = 60_000) {
+/** Collects SSE messages (those after number `after`) until `predicate` matches or the timeout expires. */
+async function waitForMessage(sessionId, predicate, timeoutMs = 60_000, after = 0) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   const messages = [];
   try {
-    const response = await fetch(`${base}/api/sessions/${sessionId}/events`, { signal: controller.signal });
+    const response = await fetch(`${base}/api/sessions/${sessionId}/events${after ? `?after=${after}` : ""}`, { signal: controller.signal });
     const decoder = new TextDecoder();
     let buffer = "";
     for await (const chunk of response.body) {
@@ -198,6 +198,29 @@ int main(void)
     const all = await waitForMessage(body.sessionId, (m) => m.type === "session-status" && m.state === "running" && BigInt(m.virtualTimeNs) > 100_000_000n);
     assert.equal(all.messages.filter(pf1(1)).length, 0);
     await post(`/api/sessions/${body.sessionId}/control`, { action: "stop" });
+  });
+
+  it("a page whose connection broke follows the same run from where it stopped", async () => {
+    const build = await post("/api/build", { source: await exampleSource("systick-blink") });
+    assert.equal(build.body.ok, true, build.body.log);
+    const { body } = await post("/api/sessions", { buildId: build.body.buildId, autoRun: true });
+    const session = `/api/sessions/${body.sessionId}`;
+    const first = await waitForMessage(body.sessionId, pf1(1)); // closes its connection on return
+    const last = first.messages.at(-1).id;
+    const about = await fetch(base + session);
+    assert.deepEqual([about.status, await about.json()], [200, { state: "running" }]);
+
+    await new Promise((resolve) => setTimeout(resolve, 2_000)); // the firmware goes on unseen
+    const second = await waitForMessage(body.sessionId, (m) => m.id >= last + 40, 60_000, last);
+    const received = [...first.messages, ...second.messages];
+    assert.deepEqual(received.map((m) => m.id), received.map((_, i) => i + 1), "each message once, in order");
+    const whole = await waitForMessage(body.sessionId, (m) => m.id === received.length);
+    assert.deepEqual(received, whole.messages, "the same as without the break");
+
+    await post(`${session}/control`, { action: "stop" });
+    for (const path of [session, `${session}/events?after=${last}`]) {
+      assert.equal((await fetch(base + path)).status, 404, "the run has ended");
+    }
   });
 
   it("forwards SW1 presses to the GPIO model", async () => {
