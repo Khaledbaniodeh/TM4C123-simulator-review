@@ -207,7 +207,7 @@ export class ActiveSimulation {
    * Waits while nobody is connected and half of the history is new since then,
    * so that a page whose connection broke still gets everything it missed.
    */
-  async viewerCanCatchUp() {
+  async viewerIsBack() {
     while (this.state === "running" && this.clients.size === 0 && this.lastId - this.leftId > MAX_HISTORY / 2) {
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
@@ -278,7 +278,7 @@ export class ActiveSimulation {
         this.status({ realTimeFactor: Math.min(1, virtualElapsedMs / wallElapsedMs) });
         this.session.events.length = 0; // sent above; a long run must not keep them all
         await this.viewersCaughtUp();
-        await this.viewerCanCatchUp();
+        await this.viewerIsBack();
         if (virtualElapsedMs > wallElapsedMs) {
           await new Promise((resolve) => setTimeout(resolve, virtualElapsedMs - wallElapsedMs));
         }
