@@ -139,6 +139,10 @@ test("Lab 9: the pointer, the percentage and the LED follow the slider while it 
   await page.mouse.up();
   await expect(page.locator("#potPercent")).toHaveText("50%");
   await expect(undo(page)).toBeDisabled();
+  // That drag is over: the next edit shows its own position.
+  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await expect(page.locator("#potPercent")).toHaveText(`${held}%`);
+  await expect(pot(page)).toHaveAttribute("data-position", held);
 
   await page.click("#stopButton");
   await expect(page.locator("#simulationStatus")).toHaveText("Stopped");
@@ -147,17 +151,46 @@ test("Lab 9: the pointer, the percentage and the LED follow the slider while it 
   expect(errors).toEqual([]);
 });
 
-test("a turning knob sends at most 20 voltages a second, the last one last, and the simulation keeps its speed", async ({ page }) => {
+test("a slider that moves 60 times a second sends at most 20 voltages a second, the last one last, and the simulation keeps its speed", async ({ page }) => {
   test.setTimeout(300_000);
   const virtualSeconds = async () => {
     const [, value, unit] = (await page.locator("#virtualTime").textContent()).match(/([\d.]+) (µs|ms|s)/);
     return Number(value) * { "µs": 1e-6, ms: 1e-3, s: 1 }[unit];
   };
-  /** Virtual seconds per real second while `action` runs. */
-  const speed = async (action) => {
-    const [virtual, real] = [await virtualSeconds(), Date.now()];
-    await action();
-    return (await virtualSeconds() - virtual) / ((Date.now() - real) / 1000);
+  /**
+   * 8 s with the slider still (`turn` false) or moving as fast as a 60 Hz pointer: virtual seconds per real second,
+   * the page's frames per second, and what one slider event costs the page. Mouse moves from the test are far slower.
+   */
+  const measure = async (turn) => {
+    const virtual = await virtualSeconds();
+    const measured = await page.evaluate(async (moving) => {
+      const slider = document.querySelector("#potPosition");
+      const costs = [];
+      const began = performance.now();
+      let frames = 0;
+      let counting = true;
+      const frame = () => {
+        frames++;
+        if (counting) {
+          requestAnimationFrame(frame);
+        }
+      };
+      requestAnimationFrame(frame);
+      while (performance.now() - began < 8_000) {
+        if (moving) {
+          slider.value = String(Math.round(50 + 40 * Math.sin(performance.now() / 400)));
+          const start = performance.now();
+          slider.dispatchEvent(new Event("input", { bubbles: true }));
+          costs.push(performance.now() - start);
+        }
+        await new Promise((resolve) => setTimeout(resolve, 12));
+      }
+      counting = false;
+      const seconds = (performance.now() - began) / 1000;
+      costs.sort((a, b) => a - b);
+      return { seconds, framesPerSecond: Math.round(frames / seconds), events: costs.length, medianMs: +(costs[costs.length >> 1] ?? 0).toFixed(1) };
+    }, turn);
+    return { ...measured, speed: +((await virtualSeconds() - virtual) / measured.seconds).toFixed(3) };
   };
   const sent = recordVoltages(page);
   const result = {};
@@ -166,31 +199,21 @@ test("a turning knob sends at most 20 voltages a second, the last one last, and 
     await run(page);
     await selectPart(page, "pot1");
     await page.waitForTimeout(3_000); // past the first steps
-    const still = await speed(() => page.waitForTimeout(8_000));
+    const still = await measure(false);
     sent.length = 0;
-    const start = await thumb(page, 50);
-    await page.mouse.move(start.x, start.y);
-    await page.mouse.down();
-    const began = Date.now();
-    let moves = 0;
-    const turning = await speed(async () => {
-      for (let n = 0; Date.now() - began < 8_000; n++) {
-        await dragTo(page, 50 + 40 * Math.sin(n / 12), 1);
-        moves++;
-        await page.waitForTimeout(10);
-      }
-    });
-    const seconds = (Date.now() - began) / 1000;
-    const requests = sent.length;
-    await dragTo(page, 90);
-    await page.mouse.up();
-    const final = Number(await pot(page).getAttribute("data-position")) * 0.033;
-    await expect.poll(() => sent.at(-1).volts).toBeCloseTo(final, 3);
+    const turning = await measure(true);
+    const requestsPerSecond = +(sent.length / turning.seconds).toFixed(1);
+    result[name] = { still, turning, requestsPerSecond };
+    // Let go at 90 %: the last voltage is the one the firmware ends with.
+    await page.locator("#potPosition").fill("90");
+    expect(await storedPosition(page)).toBe(90);
+    await expect.poll(() => sent.at(-1).volts).toBe(2.97);
     await expect(row(page, code ? "PF3" : "PF1")).toContainText("HIGH", { timeout: 10_000 });
-    result[name] = { still: +still.toFixed(3), turning: +turning.toFixed(3), moves, requestsPerSecond: +(requests / seconds).toFixed(1) };
-    expect(requests).toBeGreaterThan(5);
-    expect(requests / seconds).toBeLessThanOrEqual(20.5);
-    expect(turning, `${name}: ${JSON.stringify(result[name])}`).toBeGreaterThan(still * 0.5);
+    const summary = `${name}: ${JSON.stringify(result[name])}`;
+    expect(turning.events, summary).toBeGreaterThan(sent.length); // the limit had something to do
+    expect(requestsPerSecond, summary).toBeGreaterThan(2);
+    expect(requestsPerSecond, summary).toBeLessThanOrEqual(20.5);
+    expect(turning.speed, summary).toBeGreaterThan(still.speed * 0.5);
     await page.click("#stopButton");
     await expect(page.locator("#simulationStatus")).toHaveText("Stopped");
     expect(errors).toEqual([]);

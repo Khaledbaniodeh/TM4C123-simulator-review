@@ -1295,9 +1295,16 @@ function renderSelectionPanel() {
   }
 }
 
-/** Shows a knob (pointer, percentage, voltage) where its slider is now, and sends that voltage during a run. Nothing is stored. */
+/** The slider's position for a stored one (a file may hold 33.5; the slider has whole percents). */
+const sliderPosition = (part) => Math.round(potPosition(part));
+
+/**
+ * Shows a knob (pointer, percentage, voltage) where its slider is now, and sends that voltage during a run. Nothing is
+ * stored. Back at the stored position the drag leaves nothing behind: a release there has no "change" event.
+ */
 function turnPotentiometer(id, position) {
-  state.turningPot = { id, position };
+  const part = findPart(history.diagram, id);
+  state.turningPot = part && sliderPosition(part) !== position ? { id, position } : null;
   reevaluateCircuit();
   workspace.refreshStates();
   renderPinTable();
@@ -1308,7 +1315,7 @@ function turnPotentiometer(id, position) {
 function releasePotentiometer(id, position) {
   state.turningPot = null;
   const part = findPart(history.diagram, id);
-  if (part && potPosition(part) !== position) {
+  if (part && sliderPosition(part) !== position) {
     workspace.execute(commands.setAttr(id, "position", part.attrs.position, position));
   } else {
     reevaluateCircuit();
