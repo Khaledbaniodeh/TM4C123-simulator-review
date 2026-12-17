@@ -1636,8 +1636,8 @@ function isOver(session) {
 }
 
 /**
- * The connection broke (a network drop, a hosting proxy), but the simulation
- * goes on in the server. The page keeps what it shows, tries again until the
+ * The connection broke (a network drop, a hosting proxy), but the run still
+ * exists in the server. The page keeps what it shows, tries again until the
  * server answers, and then receives exactly the messages it missed.
  */
 async function reconnect(session) {
@@ -1646,9 +1646,9 @@ async function reconnect(session) {
   }
   session.reconnecting = true;
   closeStream();
-  log("Connection to the simulator lost. Reconnecting… The simulation continues meanwhile.", "warning", undefined, { category: "run" });
+  log("Connection to the simulator lost. Reconnecting to the same run…", "warning", undefined, { category: "run" });
   render();
-  for (let wait = 500; ; wait = Math.min(2 * wait, 5_000)) {
+  for (let wait = 500; ; wait = Math.min(2 * wait, 2_000)) {
     await new Promise((resolve) => setTimeout(resolve, wait));
     if (isOver(session)) {
       break;
@@ -1659,6 +1659,7 @@ async function reconnect(session) {
     }
     if (status === 404) {
       session.state = "stopped";
+      state.realTimeFactor = null;
       log("The simulation ended while this page was disconnected: the simulator was restarted, or another page started a run. Press Run to start again.", "error", undefined, { category: "run" });
       break;
     }
