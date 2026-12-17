@@ -59,6 +59,12 @@ step now adapts to the firmware, so that it takes about 150 ms of real time
 the measured knob-to-LED time as the annotation *Lab 9 knob to LED*
 (`tests/server.test.js`).
 
+A potentiometer sends its voltage while its slider is dragged: one request at
+a time and at most 20 a second (`apps/web/latest-sender.js`). Voltages that
+are replaced while they wait are skipped; the one the knob stops at is always
+sent. CI reports the simulation speed with the knob still and turning as the
+annotation *knob and simulation speed* (`e2e/component-controls.spec.js`).
+
 ## Guidance
 
 - Firmware that waits with interrupts and `WFI` (e.g. `SysTick_Config` plus

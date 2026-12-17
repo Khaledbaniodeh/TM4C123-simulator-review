@@ -14,12 +14,13 @@
  */
 import { applyEvent, createBoardState, describePin, formatVirtualTime } from "./board-state.js";
 import { BOARD_PART } from "./board/launchpad.js";
-import { CATALOG, LIBRARY, LIBRARY_CATEGORIES } from "./workspace/parts.js";
+import { CATALOG, LIBRARY, LIBRARY_CATEGORIES, RESISTOR_VALUES, formatOhms, parseOhms, resistorBands } from "./workspace/parts.js";
 import { Workspace } from "./workspace/canvas.js";
 import { History, WIRE_COLORS, commands, createDiagram, findPart, parseDiagram, serializeDiagram, splitEndpoint } from "./workspace/diagram.js";
 import { evaluateCircuit } from "./workspace/netlist.js";
 import { LcdSimulation, bindLcd } from "./workspace/lcd.js";
-import { describeAnalogInput, evaluateAnalog } from "./workspace/analog.js";
+import { describeAnalogInput, evaluateAnalog, potPosition } from "./workspace/analog.js";
+import { LatestSender } from "./latest-sender.js";
 import { DraftStore, browserStorage, compareWork } from "./draft-store.js";
 import { checkFiles, fileNames, projectKey } from "./project-files.js";
 import { describeLocation, groupDiagnostics, isNavigable, lineMarks, nextProblem, problemRange, summarize } from "./diagnostics.js";
@@ -176,6 +177,8 @@ const state = {
   /** Last analog evaluation (potentiometers) and the voltages applied to the simulator. */
   analog: { pots: {}, inputs: {}, errors: [], notes: [] },
   appliedAnalog: new Map(),
+  /** The potentiometer whose slider is being dragged, and where it is ({ id, position }), or null. Stored on release. */
+  turningPot: null,
   /** Die temperature for the ADC's internal sensor (°C). */
   dieCelsius: 25,
   /** The project's code files in tab order ({ name, text }). The open file's current text is in the editor: use currentFiles(). */
@@ -693,6 +696,9 @@ const workspace = new Workspace(elements.canvas, elements.tooltip, {
       const lcd = simulationLive() ? state.lcds.get(part.id) : null;
       return { lcd: lcd ? lcd.snapshot() : null };
     }
+    if (definition.kind === "potentiometer" && state.turningPot?.id === part.id) {
+      return { position: state.turningPot.position };
+    }
     return {};
   },
   getPinInfo(part, pinName) {
@@ -773,6 +779,7 @@ workspace.addEventListener("change", (event) => {
   reevaluateCircuit();
   renderToolbar();
   renderPinTable();
+  refreshPartControls?.();
   updateCanvasHint();
   workspaceMessage(event.detail.label);
 });
@@ -834,7 +841,8 @@ workspace.addEventListener("wire", (event) => {
  */
 function reevaluateCircuit() {
   state.circuit = evaluateCircuit(history.diagram, CATALOG, livePinStates(), { pressed: state.pressed });
-  state.analog = evaluateAnalog(history.diagram, CATALOG);
+  const { turningPot } = state;
+  state.analog = evaluateAnalog(history.diagram, CATALOG, { positions: turningPot ? { [turningPot.id]: turningPot.position } : {} });
   const errors = [...state.circuit.errors, ...state.analog.errors];
   if (errors.length) {
     workspaceMessage(errors[0], "error");
@@ -862,8 +870,21 @@ function syncAnalogInputs() {
   }
 }
 
+/**
+ * Voltages on their way to the simulator. A knob being turned changes its
+ * voltage with every pointer move: each pin has one request at a time, at most
+ * 20 a second, and the voltage the knob stops at is always the last one sent.
+ */
+const analogSender = new LatestSender(async ([body, what]) => {
+  if (simulationLive()) {
+    await sendChange(body, what);
+  }
+});
+
 function sendAnalog(body) {
-  return sendChange(body, `Analog input ${JSON.stringify(body)}`);
+  const change = [body, `Analog input ${JSON.stringify(body)}`];
+  state.session.inputs.set(inputKey(body), change); // the newest, also for a reconnect while it waits
+  analogSender.push(inputKey(body), change);
 }
 
 /**
@@ -1137,8 +1158,17 @@ function refreshSelectionLive() {
   }
 }
 
+/** Brings the controls of the part in the selection panel up to date after an edit, undo, or redo; null when it has none. */
+let refreshPartControls = null;
+
 function renderSelectionPanel() {
   const panel = elements.selectionPanel;
+  refreshPartControls = null;
+  if (state.turningPot) { // its slider goes away before it was released: the knob is back where it was
+    state.turningPot = null;
+    reevaluateCircuit();
+    workspace.refreshStates();
+  }
   panel.replaceChildren();
   const selection = workspace.selection;
   if (!selection) {
@@ -1244,40 +1274,83 @@ function renderSelectionPanel() {
       panel.append(warning);
     }
   } else if (definition.kind === "resistor") {
-    panel.append(attrSelect(part, "value", ["220", "330", "470", "1k", "4.7k", "10k"]));
+    const bands = document.createElement("p");
+    bands.className = "muted";
+    bands.id = "resistorBands";
+    const control = attrSelect(part, "value", RESISTOR_VALUES, {
+      title: "Resistance",
+      format: formatOhms,
+      same: (a, b) => parseOhms(a) !== null && parseOhms(a) === parseOhms(b),
+      onShow: (value) => {
+        const colors = resistorBands(value);
+        bands.textContent = colors ? `Color bands: ${colors.join(", ")}` : "";
+      },
+    });
+    const note = document.createElement("p");
+    note.className = "muted";
+    note.textContent = "The simulator works with logic levels: the value does not change an LED's brightness.";
+    panel.append(control, bands, note);
   } else if (definition.kind === "potentiometer") {
     panel.append(potentiometerControl(part));
   }
 }
 
-/** Knob position slider; each released change is one undoable edit. */
+/** Shows a knob (pointer, percentage, voltage) where its slider is now, and sends that voltage during a run. Nothing is stored. */
+function turnPotentiometer(id, position) {
+  state.turningPot = { id, position };
+  reevaluateCircuit();
+  workspace.refreshStates();
+  renderPinTable();
+  refreshPartControls?.();
+}
+
+/** Stores the position a knob was released at: one undo step per drag, none when it is back where it started. */
+function releasePotentiometer(id, position) {
+  state.turningPot = null;
+  const part = findPart(history.diagram, id);
+  if (part && potPosition(part) !== position) {
+    workspace.execute(commands.setAttr(id, "position", part.attrs.position, position));
+  } else {
+    reevaluateCircuit();
+    workspace.refreshStates();
+  }
+}
+
+/** Knob position slider: the circuit follows it while it is dragged; releasing it is one undoable edit. */
 function potentiometerControl(part) {
   const wrapper = document.createElement("div");
   const label = document.createElement("label");
-  label.textContent = "Position ";
+  label.className = "pot-control";
+  label.append("Position");
   const slider = document.createElement("input");
   slider.type = "range";
   slider.id = "potPosition";
   slider.min = "0";
   slider.max = "100";
   slider.step = "1";
-  slider.value = String(part.attrs.position ?? 50);
   slider.setAttribute("aria-label", `${part.id} knob position (percent)`);
+  const percent = document.createElement("output");
+  percent.id = "potPercent";
   const readout = document.createElement("p");
   readout.className = "component-live";
   readout.id = "potReadout";
-  const show = () => {
+  refreshPartControls = () => {
+    const current = findPart(history.diagram, part.id);
+    if (!current) { // the part is gone (its Add was undone)
+      renderSelectionPanel();
+      return;
+    }
     const pot = state.analog.pots[part.id];
+    const position = pot?.position ?? potPosition(current);
+    slider.value = String(position);
+    percent.textContent = `${position}%`;
     readout.textContent = pot ? `Wiper: ${pot.reason}${pot.pins.length ? ` → ${pot.pins.join(", ")}` : ""}` : "";
   };
-  slider.addEventListener("change", () => {
-    const current = findPart(history.diagram, part.id);
-    workspace.execute(commands.setAttr(part.id, "position", current.attrs.position ?? 50, Number(slider.value)));
-    show();
-  });
-  label.append(slider);
+  slider.addEventListener("input", () => turnPotentiometer(part.id, Number(slider.value)));
+  slider.addEventListener("change", () => releasePotentiometer(part.id, Number(slider.value)));
+  label.append(slider, percent);
   wrapper.append(label, readout);
-  show();
+  refreshPartControls();
   return wrapper;
 }
 
@@ -1307,23 +1380,44 @@ function temperatureControl() {
   return label;
 }
 
-function attrSelect(part, key, values) {
-  const label = document.createElement("label");
-  label.textContent = `${key[0].toUpperCase()}${key.slice(1)} `;
-  const select = document.createElement("select");
-  select.dataset.attr = key;
-  for (const value of values) {
+/** <option>s for a list of values, shown with `format`. */
+function valueOptions(values, format = String) {
+  return values.map((value) => {
     const option = document.createElement("option");
     option.value = value;
-    option.textContent = value;
-    option.selected = value === part.attrs[key];
-    select.append(option);
-  }
+    option.textContent = format(value);
+    return option;
+  });
+}
+
+/**
+ * Chooses an attribute of a placed part. A saved value that is not in `values`
+ * is listed as well, so that the choice never shows another one. `same`
+ * compares two spellings of a value ("1k", "1000"); `onShow` follows the value.
+ */
+function attrSelect(part, key, values, { title = `${key[0].toUpperCase()}${key.slice(1)}`, format, same = (a, b) => a === b, onShow } = {}) {
+  const label = document.createElement("label");
+  label.textContent = `${title} `;
+  const select = document.createElement("select");
+  select.dataset.attr = key;
+  refreshPartControls = () => {
+    const current = findPart(history.diagram, part.id);
+    if (!current) { // the part is gone (its Add was undone)
+      renderSelectionPanel();
+      return;
+    }
+    const value = current.attrs[key] ?? CATALOG[part.type].defaultAttrs[key];
+    const listed = values.find((candidate) => same(candidate, value));
+    select.replaceChildren(...valueOptions(listed === undefined ? [...values, value] : values, format));
+    select.value = listed ?? value;
+    onShow?.(value);
+  };
   select.addEventListener("change", () => {
-    workspace.execute(commands.setAttr(part.id, key, part.attrs[key], select.value));
-    renderSelectionPanel();
+    const current = findPart(history.diagram, part.id);
+    workspace.execute(commands.setAttr(part.id, key, current.attrs[key], select.value));
   });
   label.append(select);
+  refreshPartControls();
   return label;
 }
 
@@ -1412,9 +1506,9 @@ function renderCapabilities() {
  * A small drawing of a part for the library: the part's own artwork (as the
  * canvas draws it, with its default attributes) and its pins.
  */
-function partPreview(type) {
+function partPreview(type, attrs = {}) {
   const definition = CATALOG[type];
-  const part = { id: "preview", type, left: 0, top: 0, rotate: 0, attrs: structuredClone(definition.defaultAttrs ?? {}) };
+  const part = { id: "preview", type, left: 0, top: 0, rotate: 0, attrs: { ...structuredClone(definition.defaultAttrs ?? {}), ...attrs } };
   const { width, height } = definition.size;
   const pad = 3;
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -1474,13 +1568,25 @@ function renderLibrary() {
       chip.textContent = definition.status === "simulated" ? "simulated" : "editor only";
       chip.title = definition.status === "simulated" ? "Behaviour comes from the simulator" : "Can be placed and wired; no electrical behaviour yet";
       button.append(partPreview(type), text, chip);
+      const chosen = {}; // attributes chosen here, for the parts added from now on
       button.addEventListener("click", () => {
         setLibraryOpen(false);
-        const part = workspace.addPart(type);
+        const part = workspace.addPart(type, chosen);
         flashPart(part.id);
       });
       heading.dataset.category = category;
-      items.push({ button, heading });
+      if (definition.kind === "resistor") {
+        const row = document.createElement("div");
+        row.className = "library-row";
+        row.append(button, resistanceChoice((value) => {
+          chosen.value = value;
+          button.querySelector(".library-preview").replaceWith(partPreview(type, chosen));
+        }));
+        items.push({ button, row });
+        list.append(row);
+        continue;
+      }
+      items.push({ button, row: button });
       list.append(button);
     }
   }
@@ -1490,8 +1596,8 @@ function renderLibrary() {
   search.addEventListener("input", () => {
     const words = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const shown = new Set();
-    for (const { button } of items) {
-      button.hidden = !words.every((word) => button.dataset.search.includes(word));
+    for (const { button, row } of items) {
+      button.hidden = row.hidden = !words.every((word) => button.dataset.search.includes(word));
       if (!button.hidden) {
         shown.add(button.dataset.type);
       }
@@ -1503,8 +1609,8 @@ function renderLibrary() {
   });
   // Arrow keys move between the visible parts (and from the search box into the list).
   elements.partLibrary.addEventListener("keydown", (event) => {
-    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") {
-      return;
+    if ((event.key !== "ArrowDown" && event.key !== "ArrowUp") || event.target.matches("select")) {
+      return; // in the resistance choice they change the value
     }
     const visible = items.map(({ button }) => button).filter((button) => !button.hidden);
     if (!visible.length) {
@@ -1523,6 +1629,18 @@ function renderLibrary() {
     }
   });
   elements.partLibrary.replaceChildren(search, list, empty, foot);
+}
+
+/** The resistance of the resistors added from now on, beside the library's resistor. */
+function resistanceChoice(onChange) {
+  const select = document.createElement("select");
+  select.id = "newResistorValue";
+  select.className = "library-choice";
+  select.title = "Resistance of the resistor you add";
+  select.setAttribute("aria-label", "Resistance of the resistor you add");
+  select.append(...valueOptions(RESISTOR_VALUES, formatOhms));
+  select.addEventListener("change", () => onChange(select.value));
+  return select;
 }
 
 /** A short highlight on a part that was just added, so the eye finds it. */
@@ -1668,7 +1786,12 @@ async function reconnect(session) {
       log("Reconnected to the same simulation.", "success", undefined, { category: "run" });
       for (const key of session.unsent) {
         session.unsent.delete(key);
-        sendChange(...session.inputs.get(key));
+        const [body, what] = session.inputs.get(key);
+        if (body.analog || body.temperature !== undefined) {
+          sendAnalog(body); // in line with the knob, which may be turning right now
+        } else {
+          sendChange(body, what);
+        }
       }
       break;
     }
@@ -1682,6 +1805,7 @@ async function startSession() {
   state.board = createBoardState();
   state.appliedDrives.clear();
   state.appliedAnalog.clear();
+  analogSender.clear();
   switchesSent = Promise.resolve(); // never wait for an unanswered request of an earlier run
   syncLcds({ restart: true });
   state.busy = "starting";
@@ -1778,6 +1902,9 @@ function drivePin(pin, level) {
   return sendChange({ pin, level }, `External drive ${pin}=${level}`);
 }
 
+/** What an input change is about: its newest value replaces the one before. */
+const inputKey = (body) => body.input ?? body.pin ?? body.analog ?? "temperature";
+
 /**
  * Sends a change of one input (a switch, a driven pin, a voltage, the
  * temperature). When the connection is down, the newest change of each input
@@ -1788,7 +1915,7 @@ async function sendChange(body, what) {
   if (!session.id) {
     return;
   }
-  const key = body.input ?? body.pin ?? body.analog ?? "temperature";
+  const key = inputKey(body);
   session.inputs.set(key, [body, what]);
   if (session.reconnecting) {
     session.unsent.add(key);
@@ -1911,7 +2038,7 @@ function handleMessage(sessionId, message) {
     log(`${message.input} ${message.pressed ? "pressed" : "released"}`, "info", message.virtualTimeNs, { category: "input" });
     break;
   case "analog-input":
-    log(`External circuit applies ${message.volts === null ? "nothing (disconnected)" : `${message.volts.toFixed(3)} V`} to ${message.pin}`, "info", message.virtualTimeNs, { category: "input" });
+    log(`External circuit applies ${message.volts === null ? "nothing (disconnected)" : `${message.volts.toFixed(3)} V`} to ${message.pin}`, "info", message.virtualTimeNs, { category: "input", key: message.pin });
     break;
   case "die-temperature":
     log(`Die temperature set to ${message.celsius} °C`, "info", message.virtualTimeNs, { category: "input" });

@@ -197,7 +197,8 @@ The first **Run** compiles `main.c` and starts Renode, which takes a few seconds
 PE3/AIN0.
 
 - **Do:** press **Run**, then click the potentiometer. The Inspector opens on it with a
-  **Position** slider.
+  **Position** slider; drag it. The knob, the percentage and the firmware follow while you
+  drag.
 - **Expect:** the firmware samples the wiper every 10 ms and picks the LED colour from the
   12-bit result: green below 1/3 of full scale, blue in the middle, red above 2/3.
   - At 95%, **Pins** shows PE3 at 3.135 V (`pot1 → AIN0`), and the LED is red.

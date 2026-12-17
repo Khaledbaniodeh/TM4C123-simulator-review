@@ -225,8 +225,9 @@ export class Workspace extends EventTarget {
    * free, otherwise on the nearest free visible canvas (the same
    * collision-aware placement as paste and duplicate). With no free space in
    * view it goes beside the circuit, and the view pans there at the same zoom.
+   * `attrs` replaces the part's default attributes (a chosen resistance).
    */
-  addPart(type) {
+  addPart(type, attrs = {}) {
     const definition = this.#catalog[type];
     const center = { x: this.#viewBox.x + this.#viewBox.width / 2, y: this.#viewBox.y + this.#viewBox.height / 2 };
     const part = {
@@ -235,7 +236,7 @@ export class Workspace extends EventTarget {
       left: snap(center.x - definition.size.width / 2),
       top: snap(center.y - definition.size.height / 2),
       rotate: 0,
-      attrs: structuredClone(definition.defaultAttrs ?? {}),
+      attrs: { ...structuredClone(definition.defaultAttrs ?? {}), ...attrs },
     };
     const bounds = this.#boundsOf([part]);
     const obstacles = this.#obstacles(new Set());

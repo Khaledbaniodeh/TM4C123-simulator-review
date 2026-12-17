@@ -60,13 +60,15 @@ function endVoltage(info) {
 }
 
 /**
+ * `positions` ({ partId: percent }) stands in for the stored knob positions
+ * while a knob is being turned.
  * @returns {{
  *   pots: Record<string, { volts: number|null, position: number, reason: string, pins: string[] }>,
  *   inputs: Record<string, number>,   // AIN-capable GPIO -> volts
  *   errors: string[], notes: string[],
  * }}
  */
-export function evaluateAnalog(diagram, catalog) {
+export function evaluateAnalog(diagram, catalog, { positions = {} } = {}) {
   const nets = buildNets(diagram, catalog);
   const result = { pots: {}, inputs: {}, errors: [], notes: [] };
   const sources = new Map(); // gpio -> pot ids
@@ -75,7 +77,7 @@ export function evaluateAnalog(diagram, catalog) {
     if (catalog[part.type]?.kind !== "potentiometer") {
       continue;
     }
-    const position = potPosition(part);
+    const position = positions[part.id] ?? potPosition(part);
     const high = endVoltage(netInfo(nets, diagram, catalog, `${part.id}:VCC`));
     const low = endVoltage(netInfo(nets, diagram, catalog, `${part.id}:GND`));
     const wiper = netInfo(nets, diagram, catalog, `${part.id}:SIG`);

@@ -28,6 +28,48 @@ export const LED_COLORS = Object.freeze({
 
 export const RESISTOR_VALUES = Object.freeze(["220", "330", "470", "1k", "4.7k", "10k"]);
 
+/** The resistor color code: a digit's color is the one at its index. */
+const BAND_DIGITS = ["black", "brown", "red", "orange", "yellow", "green", "blue", "violet", "gray", "white"];
+const BAND_HEX = Object.freeze({
+  black: "#1b1b1b", brown: "#7a3e14", red: "#c62828", orange: "#f57c00", yellow: "#f7d21b", green: "#2e7d32",
+  blue: "#1565c0", violet: "#7b2fa8", gray: "#7d838c", white: "#fafafa", gold: "#b8860b",
+});
+
+/** A stored resistor value ("220", "4.7k", "10k") in ohms, or null when it is not a resistance. */
+export function parseOhms(value) {
+  const match = /^\s*(\d+(?:\.\d+)?)\s*([kM]?)\s*(?:Ω|ohms?)?\s*$/.exec(String(value ?? ""));
+  const ohms = match ? Number(match[1]) * { "": 1, k: 1e3, M: 1e6 }[match[2]] : 0;
+  return ohms > 0 ? ohms : null;
+}
+
+/** A stored resistor value with its unit: "220 Ω", "4.7 kΩ", "1 MΩ". */
+export function formatOhms(value) {
+  const ohms = parseOhms(value);
+  if (ohms === null) {
+    return String(value ?? "");
+  }
+  const [scale, unit] = ohms >= 1e6 ? [1e6, "MΩ"] : ohms >= 1e3 ? [1e3, "kΩ"] : [1, "Ω"];
+  return `${Number((ohms / scale).toPrecision(6))} ${unit}`;
+}
+
+/**
+ * The colors of a 4-band resistor with this value: two digits, multiplier, and
+ * gold (5 %). Null for a value that two digits cannot show.
+ */
+export function resistorBands(value) {
+  const ohms = parseOhms(value);
+  if (ohms === null) {
+    return null;
+  }
+  const multiplier = Math.floor(Math.log10(ohms) + 1e-9) - 1;
+  const digits = Math.round(ohms / 10 ** multiplier);
+  const exact = Math.abs(digits * 10 ** multiplier - ohms) < ohms * 1e-6;
+  if (!exact || multiplier < -1 || multiplier > 9) {
+    return null;
+  }
+  return [BAND_DIGITS[Math.floor(digits / 10)], BAND_DIGITS[digits % 10], multiplier === -1 ? "gold" : BAND_DIGITS[multiplier], "gold"];
+}
+
 function escapeXml(text) {
   return String(text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 }
@@ -76,16 +118,16 @@ const resistor = {
   ],
   links: () => [{ a: "1", b: "2", strength: "weak" }],
   render(part) {
-    const value = escapeXml(part.attrs?.value ?? "220");
+    const value = part.attrs?.value ?? "220";
+    const colors = resistorBands(value) ?? [];
+    const bands = colors.map((color, index) =>
+      `<rect x="${[1.9, 2.5, 3.1, 3.9][index] * G}" y="${0.55 * G}" width="${0.28 * G}" height="${0.9 * G}" fill="${BAND_HEX[color]}" class="resistor-band" data-color="${color}" />`).join("");
     return `
       <g class="part-resistor">
         <line x1="0" y1="${G}" x2="${6 * G}" y2="${G}" class="lead" />
         <rect x="${1.4 * G}" y="${0.55 * G}" width="${3.2 * G}" height="${0.9 * G}" rx="${0.45 * G}" fill="#d7c39b" stroke="#a48b5c" stroke-width="0.6" />
-        <rect x="${1.9 * G}" y="${0.55 * G}" width="${0.22 * G}" height="${0.9 * G}" fill="#8d4f1f" />
-        <rect x="${2.5 * G}" y="${0.55 * G}" width="${0.22 * G}" height="${0.9 * G}" fill="#c62828" />
-        <rect x="${3.1 * G}" y="${0.55 * G}" width="${0.22 * G}" height="${0.9 * G}" fill="#5d4037" />
-        <rect x="${3.9 * G}" y="${0.55 * G}" width="${0.22 * G}" height="${0.9 * G}" fill="#c9a227" />
-        <text x="${3 * G}" y="${1.95 * G}" class="part-value">${value} Ω</text>
+        ${bands}
+        <text x="${3 * G}" y="${1.95 * G}" class="part-value">${escapeXml(formatOhms(value))}</text>
       </g>`;
   },
 };
@@ -130,22 +172,26 @@ const potentiometer = {
   size: { width: 6 * G, height: 5 * G },
   defaultAttrs: { value: "10k", position: 50 },
   pins: [
-    { name: "GND", x: 1 * G, y: 5 * G, label: "GND end" },
-    { name: "SIG", x: 3 * G, y: 5 * G, label: "Wiper (SIG)" },
-    { name: "VCC", x: 5 * G, y: 5 * G, label: "VCC end" },
+    { name: "GND", x: 1 * G, y: 5 * G, label: "GND (ground end)" },
+    { name: "SIG", x: 3 * G, y: 5 * G, label: "SIG / Wiper (to an ADC pin)" },
+    { name: "VCC", x: 5 * G, y: 5 * G, label: "VCC (supply end)" },
   ],
-  render(part) {
-    const position = Math.min(100, Math.max(0, Number(part.attrs?.position ?? 50)));
+  /** `state.position`: where the slider is while it is being dragged (the part's own position changes on release). */
+  render(part, state = {}) {
+    const position = Math.min(100, Math.max(0, Number(state.position ?? part.attrs?.position ?? 50)));
     const angle = -135 + 2.7 * (Number.isFinite(position) ? position : 50);
+    // Its three terminals are drawn like the LCD's: where the wires connect, with their names on the body.
+    const terminals = potentiometer.pins.map(({ name, x, y }) =>
+      `<line x1="${x}" y1="${4.6 * G}" x2="${x}" y2="${y}" class="lead" />` +
+      `<circle cx="${x}" cy="${y}" r="${0.32 * G}" class="pot-pad" data-terminal="${name}" /><circle cx="${x}" cy="${y}" r="${0.12 * G}" class="pot-pad-hole" />` +
+      `<text x="${x}" y="${4.4 * G}" class="pin-silk">${name === "SIG" ? "SIG / Wiper" : name}</text>`).join("");
     return `
       <g class="part-pot" data-position="${Number.isFinite(position) ? position : 50}">
-        <rect x="${0.2 * G}" y="${0.2 * G}" width="${5.6 * G}" height="${4 * G}" rx="3" fill="#1f5fa8" stroke="#123a66" stroke-width="0.8" />
+        <rect x="${0.2 * G}" y="${0.2 * G}" width="${5.6 * G}" height="${4.4 * G}" rx="3" fill="#1f5fa8" stroke="#123a66" stroke-width="0.8" />
         <circle cx="${3 * G}" cy="${2.2 * G}" r="${1.6 * G}" fill="#e0e3e8" stroke="#9aa1ab" stroke-width="0.8" />
         <rect x="${2.85 * G}" y="${0.75 * G}" width="${0.3 * G}" height="${1.4 * G}" rx="1" fill="#4a5160"
               transform="rotate(${angle.toFixed(1)} ${3 * G} ${2.2 * G})" class="pot-pointer" />
-        <line x1="${1 * G}" y1="${4.2 * G}" x2="${1 * G}" y2="${5 * G}" class="lead" />
-        <line x1="${3 * G}" y1="${4.2 * G}" x2="${3 * G}" y2="${5 * G}" class="lead" />
-        <line x1="${5 * G}" y1="${4.2 * G}" x2="${5 * G}" y2="${5 * G}" class="lead" />
+        ${terminals}
       </g>`;
   },
 };

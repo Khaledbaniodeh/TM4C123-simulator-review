@@ -100,13 +100,15 @@
   letter-spacing: 0.08em;
 }
 
-.lcd-pad {
+.lcd-pad,
+.pot-pad {
   fill: #e3b94f;
   stroke: #2a1f06;
   stroke-width: 0.5;
 }
 
-.lcd-pad-hole {
+.lcd-pad-hole,
+.pot-pad-hole {
   fill: #20262c;
 }
 
@@ -411,6 +413,35 @@
   cursor: pointer;
 }
 
+/* A part with something to choose before it is added: its value stands beside it. */
+.library-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px;
+}
+
+.library-row[hidden] {
+  display: none;
+}
+
+.library-choice {
+  height: 30px;
+  margin-right: 8px;
+  padding: 0 6px;
+  color: var(--text);
+  font-size: 12.5px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border-bright);
+  border-radius: var(--radius-small);
+}
+
+.library-choice:focus-visible {
+  border-color: var(--primary);
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(47, 129, 247, 0.3);
+}
+
 .library-item:hover,
 .library-item:focus-visible {
   background: var(--surface-raised);
@@ -488,6 +519,25 @@
   color: var(--text);
   font-family: "Cascadia Code", "SFMono-Regular", Consolas, monospace;
   font-size: 11px;
+}
+
+.pot-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pot-control input {
+  flex: 1;
+  min-width: 0;
+}
+
+.pot-control output {
+  min-width: 4ch;
+  color: var(--text);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 
 .status-chip[data-status="editor"] {
