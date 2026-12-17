@@ -51,41 +51,43 @@ const logged = (page, text) => page.evaluate((wanted) => [...document.querySelec
   .filter((line) => line.querySelector(".console-message").textContent.includes(wanted))
   .reduce((sum, line) => sum + Number(line.querySelector(".console-count")?.textContent.slice(1) ?? 1), 0), text);
 
-test("the LCD's text is complete after a drop while the firmware writes it, nothing is logged twice, and Stop works", async ({ page }) => {
+test("the LCD is right after a drop before its text and after one while it counts; nothing is logged twice, and Stop works", async ({ page }) => {
   const errors = await open(page, "lcd1602-hello");
   const lcd = page.locator('.part[data-part="lcd1"] .part-lcd');
   const count = async () => Number((await lcd.getAttribute("data-row1")).match(/n=(\d+)/)?.[1] ?? -1);
   await run(page);
   await expect(status(page)).toHaveText("Running", { timeout: 120_000 });
-  const before = await lcd.getAttribute("data-row1");
-  await dropNetwork(page);
-  const during = await lcd.getAttribute("data-row1");
-  console.log(`line 2 when the connection broke: ${JSON.stringify(before)}, ${JSON.stringify(during)}`);
-  await expect(page.locator("#pauseButton")).toBeDisabled();
-  await expect(page.locator("#stopButton")).toBeEnabled();
-  await page.screenshot({ path: "test-results/reconnect-lost.png" });
-  await page.waitForTimeout(3_000);
-  expect(await lcd.getAttribute("data-row1"), "nothing arrives meanwhile").toBe(during);
-  await restoreNetwork(page);
+  for (const drop of ["before the text", "while it counts"]) {
+    await dropNetwork(page);
+    const during = await lcd.getAttribute("data-row1");
+    console.log(`${drop}: the connection broke at line 2 = ${JSON.stringify(during)}`);
+    await expect(page.locator("#pauseButton")).toBeDisabled();
+    await expect(page.locator("#stopButton")).toBeEnabled();
+    await page.waitForTimeout(3_000);
+    expect(await lcd.getAttribute("data-row1"), "nothing arrives meanwhile").toBe(during);
+    await page.screenshot({ path: "test-results/reconnect-lost.png" });
+    await restoreNetwork(page);
 
-  await expect(status(page)).toHaveText("Running", { timeout: 30_000 });
-  await expect(lcd).toHaveAttribute("data-row0", "Hello, TM4C123! ", { timeout: 60_000 });
-  await expect(lcd).toHaveAttribute("data-row1", /^LCD1602 □ n=\d {3}$/);
-  const shown = await count();
-  await expect.poll(count, { timeout: 60_000 }).not.toBe(shown); // and it goes on
+    await expect(status(page)).toHaveText("Running", { timeout: 30_000 });
+    await expect(lcd).toHaveAttribute("data-row0", "Hello, TM4C123! ", { timeout: 60_000 });
+    await expect(lcd).toHaveAttribute("data-row1", /^LCD1602 □ n=\d {3}$/);
+    const shown = await count();
+    await expect.poll(count, { timeout: 60_000 }).not.toBe(shown); // and it goes on
+  }
   await page.screenshot({ path: "test-results/reconnect-back.png" });
 
   const ids = await received(page);
   expect(ids, "each message once, in order, none missing").toEqual(ids.map((_, index) => ids[0] + index));
-  for (const text of ["CPU running.", "Firmware loaded.", "Connection to the simulator lost.", "Reconnected to the same simulation."]) {
-    expect(await logged(page, text), text).toBe(1);
+  for (const [text, times] of [["CPU running.", 1], ["Firmware loaded.", 1], ["Connection to the simulator lost.", 2], ["Reconnected to the same simulation.", 2]]) {
+    expect(await logged(page, text), text).toBe(times);
   }
 
   const session = await page.evaluate(() => new URL(window.__streams.at(-1).url).pathname.replace("/events", ""));
   await page.click("#stopButton");
   await expect(status(page)).toHaveText("Stopped", { timeout: 30_000 });
   await expect(page.locator("#runButton")).toBeEnabled();
-  expect((await page.request.get(session)).status(), "the session has ended in the server").toBe(404);
+  // The page shows "Stopped" while the server still closes Renode.
+  await expect.poll(async () => (await page.request.get(session)).status(), { message: "the session ends in the server", timeout: 30_000 }).toBe(404);
   expect(errors).toEqual([]);
 });
 
