@@ -10,6 +10,10 @@
  * (Railway: 5 minutes), and the unchanged frontend treats a closed stream as
  * a lost simulation. The gateway therefore adds SSE comment lines, which
  * EventSource ignores, between whole messages while a stream is open.
+ *
+ * Every answer ends its connection ("connection: close"). Kept open, an idle
+ * connection is closed here after 6 s, and a hosting proxy that sends the
+ * next request on it at that moment answers 502 in our place.
  */
 import http from "node:http";
 import { createHash, timingSafeEqual } from "node:crypto";
@@ -71,6 +75,7 @@ function respond(response, status, message, headers = {}) {
     "content-type": "text/plain; charset=utf-8",
     "cache-control": "no-store",
     "x-content-type-options": "nosniff",
+    connection: "close",
     ...headers,
   });
   response.end(message);
@@ -160,6 +165,7 @@ const gateway = http.createServer((request, response) => {
     const eventStream = /^text\/event-stream\b/i.test(upstreamResponse.headers["content-type"] ?? "");
     response.writeHead(upstreamResponse.statusCode ?? 502, {
       ...upstreamResponse.headers,
+      connection: "close",
       "x-content-type-options": "nosniff",
       "referrer-policy": "no-referrer",
       // Intermediaries must not compress or buffer the event stream.

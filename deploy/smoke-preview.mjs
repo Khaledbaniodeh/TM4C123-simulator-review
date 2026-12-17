@@ -9,7 +9,8 @@
  *   - real Renode sessions over the proxied SSE stream: PF1 output toggling,
  *     SW1 input, pause/run/reset/stop, a new run replacing the old one, and
  *     repeated clean restarts;
- *   - a connection that was idle for 3 to 8 s still answers the next request;
+ *   - a request sent 3 to 8 s after the previous one, the way a proxy sends it,
+ *     is always answered;
  *   - the gateway's SSE heartbeat never splits a message and keeps an idle
  *     (paused) stream usable.
  *
@@ -340,15 +341,17 @@ if (heartbeatMs) {
 // ---------------------------------------------------------------------------
 // 7. Idle connections: a hosting proxy keeps its connections to the gateway and reuses them
 // ---------------------------------------------------------------------------
-/** One connection, kept open the way a proxy does. ask() resolves to the status, or to "closed". */
+/** One connection, kept open the way a proxy does unless the answer says "close". ask() resolves to the status, or to "closed". */
 function keptConnection() {
   const socket = net.connect(Number(base.port), base.hostname);
   let received = "";
   let answer = null;
+  let reusable = true;
   const closed = new Promise((resolve) => socket.on("error", () => {}).on("close", () => resolve("closed")));
   socket.setEncoding("latin1").on("data", (text) => {
     received += text;
     if (received.endsWith("\r\n0\r\n\r\n")) { // the simulator's JSON comes in chunks; this is the last one
+      reusable = !/^connection: close\r$/im.test(received);
       answer(Number(received.slice(9, 12)));
       received = "";
     }
@@ -361,19 +364,24 @@ function keptConnection() {
         + `Content-Type: application/json\r\nContent-Length: ${body.length}\r\n\r\n${body}`);
       return Promise.race([answered, closed, sleep(10_000).then(() => "no answer")]);
     },
+    reusable: () => reusable,
     close: () => socket.destroy(),
   };
 }
 const idleMs = Array.from({ length: 64 }, (_, index) => 3_000 + index * 80);
 const answers = await Promise.all(idleMs.map(async (ms) => {
-  const connection = keptConnection();
+  let connection = keptConnection();
   const first = await connection.ask();
   await sleep(ms);
+  if (!connection.reusable()) {
+    connection.close();
+    connection = keptConnection();
+  }
   const second = await connection.ask();
   connection.close();
   return { ms, first, second };
 }));
 assert.deepEqual(answers.filter(({ first, second }) => first !== 404 || second !== 404), []);
-ok("a connection idle for 3 to 8 s answers the next request", `${answers.length} connections, 80 ms apart`);
+ok("a proxy's next request after 3 to 8 s is always answered", `${answers.length} gaps, 80 ms apart`);
 
 console.log(`PASS: ${results.length} preview checks (real GCC, real Renode, proxied SSE)`);

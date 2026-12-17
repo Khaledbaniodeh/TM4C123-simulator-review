@@ -22,6 +22,7 @@ in `docs/DEPLOYMENT_SECURITY.md`.
 | Rewrites `Host`/`Origin` to `127.0.0.1:5123` towards the backend | The orchestrator's own local-only checks stay unchanged. |
 | An SSE comment (`: keep-alive`) every `TM4C_PREVIEW_SSE_HEARTBEAT_MS` (default 20 000 ms), only between whole messages | Railway closes HTTP streams after 5 minutes without data, and the frontend treats a closed stream as a lost simulation. Browsers ignore SSE comments. |
 | `Cache-Control: no-store, no-transform` and `X-Accel-Buffering: no` on event streams | Intermediaries must neither compress nor buffer the stream. |
+| `Connection: close` on every answer | The gateway would otherwise close idle connections after 6 s (Node's default). A hosting proxy that reused one at that moment answered 502. |
 | Does not pass the password to the simulator, GCC or Renode processes | They never need it. |
 
 ## What CI proves (`.github/workflows/preview-container.yml`)
@@ -39,8 +40,9 @@ runner and, with the container bound to the runner's loopback only:
    byte-identical to the checkout, every example compiled by the real GCC,
    a compile error returned as a diagnostic, Renode driving PF1 through the
    proxied SSE stream (blink, pause, run, reset, stop), SW1 input, a new Run
-   replacing the old one, five restart cycles, and heartbeats on an idle
-   stream;
+   replacing the old one, five restart cycles, heartbeats on an idle
+   stream, and requests sent 3 to 8 s after the previous one, the way a
+   proxy sends them;
 4. runs the **unchanged** browser suite (`e2e/`) in Chromium through the
    password gateway (`deploy/playwright.preview.config.js`), with a 2 s
    heartbeat so every stream carries comments;
