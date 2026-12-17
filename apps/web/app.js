@@ -156,7 +156,7 @@ const state = {
   examples: [],
   build: null,
   busy: null,
-  session: { id: null, state: "none", stream: null },
+  session: newSession("none"),
   board: createBoardState(),
   realTimeFactor: null,
   eventCount: 0,
@@ -744,15 +744,8 @@ function syncAnalogInputs() {
   }
 }
 
-async function sendAnalog(body) {
-  if (!state.session.id) {
-    return;
-  }
-  try {
-    await api(`/api/sessions/${state.session.id}/input`, { body });
-  } catch (error) {
-    log(`Analog input ${JSON.stringify(body)} failed: ${error.message}`, "error", undefined, { category: "input" });
-  }
+function sendAnalog(body) {
+  return sendChange(body, `Analog input ${JSON.stringify(body)}`);
 }
 
 /**
@@ -961,19 +954,19 @@ function render() {
   const live = simulationLive();
 
   elements.compileButton.disabled = busy;
-  elements.runButton.disabled = busy || sessionState === "running" || sessionState === "starting";
+  elements.runButton.disabled = busy || sessionState === "running" || sessionState === "starting" || state.session.reconnecting;
   elements.runButton.textContent = sessionState === "paused" ? "▶ Resume" : "▶ Run";
-  elements.pauseButton.disabled = sessionState !== "running";
-  elements.resetButton.disabled = !live;
+  elements.pauseButton.disabled = sessionState !== "running" || state.session.reconnecting;
+  elements.resetButton.disabled = !live || state.session.reconnecting;
   elements.stopButton.disabled = !(live || sessionState === "starting");
   elements.exampleSelect.disabled = busy;
   elements.canvas.classList.toggle("is-live", live);
 
-  const label = state.busy === "compiling" ? "Compiling…" : SESSION_LABELS[sessionState];
+  const label = state.busy === "compiling" ? "Compiling…" : state.session.reconnecting ? "Reconnecting…" : SESSION_LABELS[sessionState];
   elements.simulationStatus.textContent = label;
   elements.footerStatus.textContent = label;
   elements.stateIndicator.className = `state-indicator ${
-    sessionState === "running" ? "running" : state.busy || sessionState === "starting" ? "compiling" : sessionState === "error" ? "error" : "stopped"
+    sessionState === "running" && !state.session.reconnecting ? "running" : state.busy || sessionState === "starting" || state.session.reconnecting ? "compiling" : sessionState === "error" ? "error" : "stopped"
   }`;
 
   elements.virtualTime.textContent = live || sessionState === "stopped"
@@ -1485,9 +1478,75 @@ async function compile() {
   }
 }
 
+/** One run. `lastId` is the number of the newest message received; `inputs` and `unsent`: see sendChange. */
+function newSession(sessionState) {
+  return { id: null, state: sessionState, stream: null, lastId: 0, reconnecting: false, inputs: new Map(), unsent: new Set() };
+}
+
 function closeStream() {
   state.session.stream?.close();
   state.session.stream = null;
+}
+
+/** Follows the session's messages, from the first one this page has not received. Resolves to whether it connected. */
+function openStream(session) {
+  return new Promise((resolve) => {
+    const stream = new EventSource(`/api/sessions/${session.id}/events?after=${session.lastId}`);
+    session.stream = stream;
+    stream.onopen = () => resolve(true);
+    stream.onmessage = (message) => handleMessage(session.id, JSON.parse(message.data));
+    stream.onerror = () => {
+      stream.close();
+      resolve(false);
+      reconnect(session);
+    };
+  });
+}
+
+/** Whether nothing more is to come from `session`: it ended, or another run replaced it. */
+function isOver(session) {
+  return state.session !== session || ["stopped", "error"].includes(session.state);
+}
+
+/**
+ * The connection broke (a network drop, a hosting proxy), but the simulation
+ * goes on in the server. The page keeps what it shows, tries again until the
+ * server answers, and then receives exactly the messages it missed.
+ */
+async function reconnect(session) {
+  if (session.reconnecting || isOver(session)) {
+    return;
+  }
+  session.reconnecting = true;
+  closeStream();
+  log("Connection to the simulator lost. Reconnecting… The simulation continues meanwhile.", "warning", undefined, { category: "run" });
+  render();
+  for (let wait = 500; ; wait = Math.min(2 * wait, 5_000)) {
+    await new Promise((resolve) => setTimeout(resolve, wait));
+    if (isOver(session)) {
+      break;
+    }
+    const status = await fetch(`/api/sessions/${session.id}`, { signal: AbortSignal.timeout(10_000) }).then((response) => response.status, () => null);
+    if (isOver(session)) {
+      break;
+    }
+    if (status === 404) {
+      session.state = "stopped";
+      log("The simulation ended while this page was disconnected: the simulator was restarted, or another page started a run. Press Run to start again.", "error", undefined, { category: "run" });
+      break;
+    }
+    if (status === 200 && await openStream(session)) {
+      session.reconnecting = false;
+      log("Reconnected to the same simulation.", "success", undefined, { category: "run" });
+      for (const key of session.unsent) {
+        session.unsent.delete(key);
+        sendChange(...session.inputs.get(key));
+      }
+      break;
+    }
+  }
+  session.reconnecting = false;
+  render();
 }
 
 async function startSession() {
@@ -1497,7 +1556,7 @@ async function startSession() {
   state.appliedAnalog.clear();
   syncLcds({ restart: true });
   state.busy = "starting";
-  state.session = { id: null, state: "starting", stream: null };
+  state.session = newSession("starting");
   render();
   log("Starting Renode and loading the ELF…", "info", undefined, { category: "run" });
   try {
@@ -1517,17 +1576,7 @@ async function startSession() {
     const inputs = { drives, analog, temperature: state.dieCelsius };
     const { sessionId } = await api("/api/sessions", { body: { buildId: state.build.id, autoRun: true, inputs } });
     state.session.id = sessionId;
-    const stream = new EventSource(`/api/sessions/${sessionId}/events`);
-    state.session.stream = stream;
-    stream.onmessage = (message) => handleMessage(sessionId, JSON.parse(message.data));
-    stream.onerror = () => {
-      if (state.session.id === sessionId && !["stopped", "error"].includes(state.session.state)) {
-        state.session.state = "error";
-        log("Lost the event stream from the simulator.", "error", undefined, { category: "run" });
-        closeStream();
-        render();
-      }
-    };
+    openStream(state.session);
   } catch (error) {
     state.session.state = "error";
     log(`Could not start the simulation: ${error.message}`, "error", undefined, { category: "run" });
@@ -1571,29 +1620,44 @@ async function stop() {
   }
   closeStream();
   state.session.state = "stopped";
+  state.session.reconnecting = false;
   state.appliedDrives.clear();
   render();
 }
 
-async function sendInput(name, pressed) {
-  if (!state.session.id) {
-    return;
-  }
-  try {
-    await api(`/api/sessions/${state.session.id}/input`, { body: { input: name, pressed } });
-  } catch (error) {
-    log(`Input ${name} failed: ${error.message}`, "error", undefined, { category: "input" });
-  }
+function sendInput(name, pressed) {
+  return sendChange({ input: name, pressed }, `Input ${name}`);
 }
 
-async function drivePin(pin, level) {
-  if (!state.session.id) {
+function drivePin(pin, level) {
+  return sendChange({ pin, level }, `External drive ${pin}=${level}`);
+}
+
+/**
+ * Sends a change of one input (a switch, a driven pin, a voltage, the
+ * temperature). When the connection is down, the newest change of each input
+ * is sent once the page is connected again, so that no switch stays pressed.
+ */
+async function sendChange(body, what) {
+  const { session } = state;
+  if (!session.id) {
+    return;
+  }
+  const key = body.input ?? body.pin ?? body.analog ?? "temperature";
+  session.inputs.set(key, [body, what]);
+  if (session.reconnecting) {
+    session.unsent.add(key);
     return;
   }
   try {
-    await api(`/api/sessions/${state.session.id}/input`, { body: { pin, level } });
+    await api(`/api/sessions/${session.id}/input`, { body });
   } catch (error) {
-    log(`External drive ${pin}=${level} failed: ${error.message}`, "error", undefined, { category: "input" });
+    if (error instanceof TypeError && !isOver(session)) { // no answer: fetch's network error
+      session.unsent.add(key);
+      reconnect(session);
+      return;
+    }
+    log(`${what} failed: ${error.message}`, "error", undefined, { category: "input" });
   }
 }
 
@@ -1652,9 +1716,10 @@ function scheduleRefresh() {
 }
 
 function handleMessage(sessionId, message) {
-  if (state.session.id !== sessionId) {
-    return;
+  if (state.session.id !== sessionId || message.id <= state.session.lastId) {
+    return; // of an earlier run, or already received
   }
+  state.session.lastId = message.id;
   recordEvent(message);
 
   switch (message.type) {
@@ -1705,6 +1770,9 @@ function handleMessage(sessionId, message) {
     break;
   case "external-drive":
     log(`External circuit drives ${message.pin} ${message.level === "release" ? "released" : message.level.toUpperCase()}`, "info", message.virtualTimeNs, { category: "input" });
+    break;
+  case "messages-missed":
+    log(`The connection was lost for too long: ${message.count} messages are missing, so the board and the LCD may be wrong. Stop and run again to see the correct state.`, "error", undefined, { category: "run" });
     break;
   case "session-limit":
     log(`Session limit reached (${message.kind}).`, "error", undefined, { category: "run" });

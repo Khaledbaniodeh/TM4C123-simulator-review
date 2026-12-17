@@ -64,6 +64,14 @@ instruction is 62.5 ns.
 | `board-input` | SW1/SW2 pressed or released |
 | `engine-log` | Renode warning/error text — display only |
 | `session-limit` | Wall-time or virtual-time limit reached |
+| `messages-missed` | A page connected again after more messages than the server keeps: `count` of them are gone |
+
+Every message carries `id`: 1, 2, 3, … within its session. The stream starts
+with the messages kept so far (the newest 10,000), or with those after number
+N for `GET /api/sessions/:id/events?after=N`. A page whose connection breaks
+asks `GET /api/sessions/:id` until it answers: 200 means the session goes on,
+and the page follows it from its last `id`; 404 means it ended. While no page
+is connected, the simulation waits once 5,000 messages are unseen.
 
 ## Example
 
