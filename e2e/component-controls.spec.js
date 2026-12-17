@@ -72,7 +72,7 @@ function recordVoltages(page) {
   page.on("request", (request) => {
     const body = request.url().endsWith("/input") ? request.postDataJSON() : null;
     if (body?.analog) {
-      sent.push({ volts: body.volts, at: Date.now() });
+      sent.push({ volts: body.volts, at: Date.now(), url: request.url() });
     }
   });
   return sent;
@@ -242,13 +242,17 @@ test("a slider that moves 60 times a second sends at most 20 voltages a second, 
     return Number(value) * { "µs": 1e-6, ms: 1e-3, s: 1 }[unit];
   };
   /**
-   * 8 s with the slider still (`turn` false) or moving as fast as a 60 Hz pointer: virtual seconds per real second,
-   * the page's frames per second, and what one slider event costs the page. Mouse moves from the test are far slower.
+   * 6 s of one kind: "still"; "turning", the slider moving as fast as a 60 Hz pointer (the test's own mouse is far
+   * slower); or "voltages only", the same voltages sent without touching the page, which is the simulator's share of the
+   * cost. The browser and the simulator share this machine's processors. Returns virtual seconds per real second, the
+   * page's frames per second, and what one slider event costs the page.
    */
-  const measure = async (turn) => {
+  const measure = async (kind, url = null) => {
     const virtual = await virtualSeconds();
-    const measured = await page.evaluate(async (moving) => {
+    const measured = await page.evaluate(async ([kind, url]) => {
       const slider = document.querySelector("#potPosition");
+      const position = () => Math.round(50 + 40 * Math.sin(performance.now() / 400));
+      const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
       const costs = [];
       const began = performance.now();
       let frames = 0;
@@ -260,20 +264,25 @@ test("a slider that moves 60 times a second sends at most 20 voltages a second, 
         }
       };
       requestAnimationFrame(frame);
-      while (performance.now() - began < 8_000) {
-        if (moving) {
-          slider.value = String(Math.round(50 + 40 * Math.sin(performance.now() / 400)));
+      while (performance.now() - began < 6_000) {
+        if (kind === "turning") {
+          slider.value = String(position());
           const start = performance.now();
           slider.dispatchEvent(new Event("input", { bubbles: true }));
           costs.push(performance.now() - start);
+          await pause(12);
+        } else if (kind === "voltages only") {
+          const body = JSON.stringify({ analog: "PE3", volts: +(position() * 0.033).toFixed(3) });
+          await Promise.all([fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body }), pause(50)]);
+        } else {
+          await pause(50);
         }
-        await new Promise((resolve) => setTimeout(resolve, 12));
       }
       counting = false;
       const seconds = (performance.now() - began) / 1000;
       costs.sort((a, b) => a - b);
-      return { seconds, framesPerSecond: Math.round(frames / seconds), events: costs.length, medianMs: +(costs[costs.length >> 1] ?? 0).toFixed(1) };
-    }, turn);
+      return { seconds: +seconds.toFixed(2), framesPerSecond: Math.round(frames / seconds), ...(costs.length && { events: costs.length, medianMs: +costs[costs.length >> 1].toFixed(1) }) };
+    }, [kind, url]);
     return { ...measured, speed: +((await virtualSeconds() - virtual) / measured.seconds).toFixed(3) };
   };
   const sent = recordVoltages(page);
@@ -283,21 +292,25 @@ test("a slider that moves 60 times a second sends at most 20 voltages a second, 
     await run(page);
     await selectPart(page, "pot1");
     await page.waitForTimeout(3_000); // past the first steps
-    const still = await measure(false);
+    const still = await measure("still");
     sent.length = 0;
-    const turning = await measure(true);
+    const turning = await measure("turning");
     const requestsPerSecond = +(sent.length / turning.seconds).toFixed(1);
-    result[name] = { still, turning, requestsPerSecond };
+    const requests = sent.length;
+    const voltagesOnly = await measure("voltages only", sent.at(-1).url);
+    const stillAgain = await measure("still");
+    const summary = `${name}: ${JSON.stringify(result[name] = { still, turning, requestsPerSecond, voltagesOnly, stillAgain })}`;
     // Let go at 90 %: the last voltage is the one the firmware ends with.
     await page.locator("#potPosition").fill("90");
     expect(await storedPosition(page)).toBe(90);
     await expect.poll(() => sent.at(-1).volts).toBe(2.97);
     await expect(row(page, code ? "PF3" : "PF1")).toContainText("HIGH", { timeout: 10_000 });
-    const summary = `${name}: ${JSON.stringify(result[name])}`;
-    expect(turning.events, summary).toBeGreaterThan(sent.length); // the limit had something to do
+    expect(turning.events, summary).toBeGreaterThan(requests); // the limit had something to do
     expect(requestsPerSecond, summary).toBeGreaterThan(2);
     expect(requestsPerSecond, summary).toBeLessThanOrEqual(20.5);
-    expect(turning.speed, summary).toBeGreaterThan(still.speed * 0.5);
+    const usual = (still.speed + stillAgain.speed) / 2;
+    expect(turning.speed, summary).toBeGreaterThan(usual * 0.5);
+    expect(voltagesOnly.speed, summary).toBeGreaterThan(usual * 0.5);
     await page.click("#stopButton");
     await expect(page.locator("#simulationStatus")).toHaveText("Stopped");
     expect(errors).toEqual([]);
