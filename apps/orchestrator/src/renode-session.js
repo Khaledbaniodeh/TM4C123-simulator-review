@@ -123,12 +123,13 @@ export class MonitorCommandError extends Error {
 export class RenodeSession extends EventEmitter {
   /**
    * Starts Renode, loads the platform and the ELF. The CPU is not started
-   * until runFor() is called.
+   * until runFor() is called. Aborting `signal` while it starts ends Renode
+   * at once; the start is then rejected when Renode is gone.
    */
-  static async start(elfPath, { mips = CPU_MIPS } = {}) {
+  static async start(elfPath, { mips = CPU_MIPS, signal } = {}) {
     const session = new RenodeSession();
     try {
-      await session.#launch(elfPath, mips);
+      await session.#launch(elfPath, mips, signal);
     } catch (error) {
       await session.close();
       // When Renode itself failed (not found, exited), that is the cause worth reporting.
@@ -147,6 +148,7 @@ export class RenodeSession extends EventEmitter {
   #log = null;
   #closed = false;
   #closing = false;
+  #cleaned = null;
   /** Why Renode ended unexpectedly; reported instead of "Renode session is closed". */
   #failure = null;
   #wallTimer = null;
@@ -165,12 +167,14 @@ export class RenodeSession extends EventEmitter {
     return this.#closed;
   }
 
-  async #launch(elfPath, mips) {
+  async #launch(elfPath, mips, signal) {
     this.#workDir = await mkdtemp(path.join(os.tmpdir(), "tm4c-session-"));
     const eventsPath = path.join(this.#workDir, "events.jsonl");
     const logPath = path.join(this.#workDir, "renode.log");
     await writeFile(eventsPath, "");
     await writeFile(logPath, "");
+    this.#events = new FileTail(await open(eventsPath, "r"));
+    this.#log = new FileTail(await open(logPath, "r"));
 
     const binary = renodeBinary();
     this.#process = spawn(binary, ["--console", "--disable-gui", "--plain", "--hide-log"], {
@@ -179,6 +183,8 @@ export class RenodeSession extends EventEmitter {
       shell: false,
       windowsHide: true,
       stdio: ["pipe", "pipe", "pipe"],
+      signal,
+      killSignal: "SIGKILL",
     });
     this.#process.stdout.setEncoding("utf8").on("data", (chunk) => this.#onStdout(chunk));
     this.#process.stderr.setEncoding("utf8").on("data", (chunk) => this.emit("stderr", chunk));
@@ -195,9 +201,6 @@ export class RenodeSession extends EventEmitter {
       this.emit("limit", { kind: "wall-time", limitMs: SESSION_LIMITS.maxWallTimeMs });
       this.close();
     }, SESSION_LIMITS.maxWallTimeMs);
-
-    this.#events = new FileTail(await open(eventsPath, "r"));
-    this.#log = new FileTail(await open(logPath, "r"));
 
     const timeoutMs = SESSION_LIMITS.startupTimeoutMs;
     await this.command(`logFile ${monitorPath(logPath)}`, { timeoutMs });
@@ -460,6 +463,7 @@ export class RenodeSession extends EventEmitter {
   /** Stops Renode and removes the session directory. */
   async close() {
     if (this.#closed) {
+      await this.#cleanup(); // Renode ended by itself, or its start was aborted: wait until it is gone
       return;
     }
     this.#closing = true;
@@ -480,7 +484,13 @@ export class RenodeSession extends EventEmitter {
     }
   }
 
-  async #cleanup() {
+  /** Ends Renode if it still runs and removes the session's files: once, whoever asks. */
+  #cleanup() {
+    this.#cleaned ??= this.#release();
+    return this.#cleaned;
+  }
+
+  async #release() {
     clearTimeout(this.#wallTimer);
     if (this.#process && this.#process.exitCode === null && this.#process.signalCode === null) {
       this.#process.kill("SIGKILL");

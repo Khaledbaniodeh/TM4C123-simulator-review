@@ -1910,7 +1910,8 @@ async function startSession() {
   switchesSent = Promise.resolve(); // never wait for an unanswered request of an earlier run
   syncLcds({ restart: true });
   state.busy = "starting";
-  state.session = newSession("starting");
+  const session = newSession("starting");
+  state.session = session;
   render();
   log("Starting Renode and loading the ELF…", "info", undefined, { category: "run" });
   try {
@@ -1929,10 +1930,14 @@ async function startSession() {
     }
     const inputs = { drives, analog, temperature: state.dieCelsius };
     const { sessionId } = await api("/api/sessions", { body: { buildId: state.build.id, autoRun: true, inputs } });
-    state.session.id = sessionId;
-    openStream(state.session);
+    session.id = sessionId;
+    if (session.state === "stopped") {
+      await control("stop"); // Stop was pressed before the server had answered
+    } else {
+      openStream(session);
+    }
   } catch (error) {
-    state.session.state = "error";
+    session.state = "error";
     log(`Could not start the simulation: ${error.message}`, "error", undefined, { category: "run" });
   } finally {
     state.busy = null;
@@ -1965,17 +1970,17 @@ async function control(action) {
 }
 
 async function stop() {
-  const sessionId = state.session.id;
+  const session = state.session;
   // A knob let go, or a temperature typed, just before: the server refuses a voltage that reaches it after the stop. What
   // still waits is dropped; what is on its way is answered first (within a step; not waited for when the connection hangs).
   await Promise.race([analogSender.clear(), new Promise((resolve) => setTimeout(resolve, 1_000))]);
-  if (state.session.id !== sessionId) {
+  if (state.session !== session) {
     return;
   }
   await control("stop");
   // The session reports "stopped" on its event stream before this request is answered, which
   // enables Run: a new session may have started meanwhile. That one is not this stop's to end.
-  if (state.session.id !== sessionId) {
+  if (state.session !== session) {
     return;
   }
   closeStream();

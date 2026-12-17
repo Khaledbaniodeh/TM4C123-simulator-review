@@ -160,6 +160,8 @@ export class ActiveSimulation {
     this.id = randomUUID();
     this.buildId = buildId;
     this.session = null;
+    this.starting = null; // promise of `session`: rejected when the start fails or is stopped
+    this.cancel = new AbortController(); // stops that start
     this.state = "starting";
     this.clients = new Set();
     this.history = []; // the newest messages as sent; the last one has the number lastId
@@ -225,12 +227,19 @@ export class ActiveSimulation {
   async start(elfPath) {
     this.status();
     try {
-      this.session = await RenodeSession.start(elfPath);
+      this.starting = RenodeSession.start(elfPath, { signal: this.cancel.signal });
+      this.session = await this.starting;
     } catch (error) {
+      if (this.state === "stopped") {
+        return; // stop() ended the start
+      }
       this.state = "error";
       this.error = error.message;
       this.status({ message: `Execution engine failed to start: ${error.message}` });
       return;
+    }
+    if (this.state === "stopped") {
+      return; // the start completed just as it was stopped: stop() closes the session
     }
     this.session.on("event", (event) => this.broadcast({ type: "simulator-event", event }));
     this.session.on("engine-log", (entry) => this.broadcast({ type: "engine-log", ...entry }));
@@ -393,11 +402,16 @@ export class ActiveSimulation {
     this.broadcast({ type: "die-temperature", celsius, virtualTimeNs: this.session.virtualTimeNs.toString() });
   }
 
+  /** Ends the simulation, also while Renode still starts, and waits until Renode is gone. */
   async stop() {
     const previous = this.state;
     this.state = "stopped";
+    if (previous === "starting") {
+      this.cancel.abort();
+    }
     await this.loop;
-    await this.session?.close();
+    const session = await this.starting?.catch(() => null);
+    await session?.close();
     if (previous !== "stopped") {
       this.status({ message: "Simulation stopped." });
     }
@@ -459,8 +473,14 @@ async function handleApi(request, response, url) {
     if (!build) {
       return sendJson(response, 404, { error: "Unknown or expired build. Compile again." });
     }
-    if (active) {
-      await active.stop();
+    // One simulation at a time. While this request waits for the old one to end, another
+    // request may start its own: that is then the old one.
+    while (active) {
+      const previous = active;
+      await previous.stop();
+      if (active === previous) {
+        active = null;
+      }
     }
     active = new ActiveSimulation(body.buildId);
     const simulation = active;
