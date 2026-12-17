@@ -10,6 +10,7 @@ export class LatestSender {
   #wait;
   #waiting = new Map();
   #busy = new Set();
+  #unanswered = new Set();
 
   /** `send(value)` resolves when the request has been answered (or given up); it must not reject. */
   constructor(send, { intervalMs = 50, wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
@@ -25,10 +26,11 @@ export class LatestSender {
     }
   }
 
-  /** Forgets what is still waiting (the run it was for is over). */
+  /** Forgets what is still waiting (the run it was for is over). Resolves when the requests already sent are answered. */
   clear() {
     this.#waiting = new Map();
     this.#busy = new Set();
+    return Promise.all(this.#unanswered);
   }
 
   async #drain(key) {
@@ -38,7 +40,9 @@ export class LatestSender {
     while (waiting.has(key) && waiting === this.#waiting) {
       const value = waiting.get(key);
       waiting.delete(key);
-      await Promise.all([this.#send(value), this.#wait(this.#intervalMs)]);
+      const answer = this.#send(value);
+      this.#unanswered.add(answer);
+      await Promise.all([answer.finally(() => this.#unanswered.delete(answer)), this.#wait(this.#intervalMs)]);
     }
     busy.delete(key);
   }

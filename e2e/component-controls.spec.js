@@ -230,8 +230,23 @@ test("a drag that ends where it began: no preview left, the ADC back at its valu
   await expectBack("after redo and undo");
   await expect(undo(page)).toBeDisabled();
   notice("drag back to the start", seen);
-  await page.click("#stopButton");
+
+  // Stop directly after a drag, with one voltage on its way and one waiting: none reaches the server after the stop.
+  const refused = [];
+  page.on("response", (response) => response.status() >= 400 && refused.push(`${response.status()} ${new URL(response.url()).pathname}`));
+  await page.evaluate(() => {
+    const slider = document.querySelector("#potPosition");
+    for (const position of [40, 60, 80]) {
+      slider.value = String(position);
+      slider.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    slider.dispatchEvent(new Event("change", { bubbles: true }));
+    document.querySelector("#stopButton").click();
+  });
   await expect(page.locator("#simulationStatus")).toHaveText("Stopped");
+  await page.waitForTimeout(500);
+  expect(refused).toEqual([]);
+  expect(await storedPosition(page)).toBe(80);
   expect(errors).toEqual([]);
 });
 

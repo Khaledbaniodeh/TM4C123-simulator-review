@@ -136,6 +136,21 @@ describe("sending a turning knob's voltage", () => {
     await tick();
     assert.deepEqual(sent, ["old run", "new run"]);
   });
+
+  it("lets a stop wait for the request on its way, and sends nothing after it", async () => {
+    const { sender, sent, answer, tick } = setup();
+    sender.push("PE3", 1);
+    sender.push("PE3", 2);
+    let answered = false;
+    sender.clear().then(() => { answered = true; });
+    await settle();
+    assert.equal(answered, false);
+    await answer();
+    assert.equal(answered, true);
+    await tick();
+    assert.deepEqual(sent, [1]);
+    await sender.clear(); // nothing on its way: at once
+  });
 });
 
 describe("a turning knob in the console", () => {
