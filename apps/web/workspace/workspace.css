@@ -288,6 +288,63 @@
   pointer-events: none;
 }
 
+/* Pins and wires pointed at by "Check wiring": amber to fix, blue the way through the circuit, green lit. */
+.layer-marks {
+  --tone: #79b8ff;
+  pointer-events: none;
+}
+
+.layer-marks [data-tone="problem"] {
+  --tone: #ffb84d;
+}
+
+.layer-marks [data-tone="ok"] {
+  --tone: #56d364;
+}
+
+.mark-wire {
+  fill: none;
+  stroke: var(--tone);
+  stroke-width: 7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.45;
+}
+
+.mark-pin {
+  fill: none;
+  stroke: var(--tone);
+  stroke-width: 2;
+}
+
+.mark-pin[data-tone="problem"] {
+  fill: rgba(255, 184, 77, 0.25);
+  animation: mark-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes mark-pulse {
+  50% { stroke-width: 4; }
+}
+
+.mark-guide {
+  fill: none;
+  stroke: #ffb84d;
+  stroke-width: 2;
+  stroke-dasharray: 5 4;
+}
+
+.mark-label {
+  fill: var(--tone);
+  font: 700 8.5px "Inter", "Segoe UI", sans-serif;
+  stroke: #0d1117;
+  stroke-width: 2.6;
+  paint-order: stroke;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mark-pin[data-tone="problem"] { animation: none; }
+}
+
 /* Overlays */
 
 .pin-tooltip {
@@ -584,4 +641,84 @@
 
 .selection-panel .warning {
   color: #e3b341;
+}
+
+/* Check wiring: its button in an LED's selection, and the answer below it. */
+.check-button {
+  justify-self: start;
+  padding: 5px 10px;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  background: rgba(47, 129, 247, 0.25);
+  border: 1px solid var(--primary);
+  border-radius: var(--radius-small);
+  cursor: pointer;
+}
+
+.check-button:hover,
+.check-button:focus-visible {
+  background: rgba(47, 129, 247, 0.45);
+  outline: none;
+}
+
+.wiring-check {
+  display: grid;
+  gap: 6px;
+  margin: 10px 12px;
+  padding: 10px;
+  font-size: 12px;
+  line-height: 1.45;
+  background: var(--surface-raised);
+  border: 1px solid var(--border-bright);
+  border-left: 3px solid #79b8ff;
+  border-radius: var(--radius-small);
+}
+
+.wiring-check[hidden] {
+  display: none;
+}
+
+.wiring-check[data-status="wiring"],
+.wiring-check[data-status="pin"] {
+  border-left-color: #ffb84d;
+}
+
+.wiring-check[data-status="lit"] {
+  border-left-color: #56d364;
+}
+
+.wiring-check header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wiring-check p {
+  margin: 0;
+  color: var(--text-soft);
+  overflow-wrap: anywhere;
+}
+
+.wiring-check .check-next {
+  color: var(--text);
+}
+
+.wiring-check button {
+  flex: none;
+  padding: 0 6px;
+  color: var(--text-muted);
+  font-size: 11px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.wiring-check button:hover,
+.wiring-check button:focus-visible {
+  color: var(--text);
+  border-color: var(--border-bright);
+  outline: none;
 }
