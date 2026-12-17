@@ -348,9 +348,7 @@ function keptConnection() {
   const closed = new Promise((resolve) => socket.on("error", () => {}).on("close", () => resolve("closed")));
   socket.setEncoding("latin1").on("data", (text) => {
     received += text;
-    const head = received.indexOf("\r\n\r\n");
-    const length = Number(/^content-length: (\d+)/im.exec(received.slice(0, head))?.[1]);
-    if (head !== -1 && received.length >= head + 4 + length) {
+    if (received.endsWith("\r\n0\r\n\r\n")) { // the simulator's JSON comes in chunks; this is the last one
       answer(Number(received.slice(9, 12)));
       received = "";
     }
@@ -361,7 +359,7 @@ function keptConnection() {
       const answered = new Promise((resolve) => { answer = resolve; });
       socket.write(`POST /api/sessions/none/control HTTP/1.1\r\nHost: ${base.host}\r\nAuthorization: ${AUTH}\r\n`
         + `Content-Type: application/json\r\nContent-Length: ${body.length}\r\n\r\n${body}`);
-      return Promise.race([answered, closed]);
+      return Promise.race([answered, closed, sleep(10_000).then(() => "no answer")]);
     },
     close: () => socket.destroy(),
   };
