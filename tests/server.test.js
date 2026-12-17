@@ -3,13 +3,22 @@
  * Server-Sent Events stream carrying real simulator events.
  */
 import assert from "node:assert/strict";
+import { subscribe } from "node:diagnostics_channel";
+import { EventEmitter } from "node:events";
 import http from "node:http";
 import { after, before, describe, it } from "node:test";
-import { createServer, nextStepNs, shutdown } from "../apps/orchestrator/src/server.js";
+import { RenodeSession } from "../apps/orchestrator/src/renode-session.js";
+import { ActiveSimulation, createServer, nextStepNs, shutdown } from "../apps/orchestrator/src/server.js";
 import { exampleSource, fixtureSource } from "./helpers.js";
 
 let server;
 let base;
+
+/** Every process the server has started, with the number of Renode processes that were still there at that moment. */
+const started = [];
+subscribe("child_process", ({ process }) => started.push({ process, besides: renodes().length }));
+const isRenode = ({ process }) => process.spawnargs?.includes("--disable-gui");
+const renodes = () => started.filter((s) => isRenode(s) && s.process.pid && s.process.exitCode === null && s.process.signalCode === null);
 
 async function post(path, body, headers = {}) {
   const response = await fetch(base + path, {
@@ -155,6 +164,65 @@ describe("orchestrator API", { timeout: 300_000 }, () => {
 
     const stopped = await post(`/api/sessions/${sessionId}/control`, { action: "stop" });
     assert.equal(stopped.body.state, "stopped");
+  });
+
+  it("Stop while Renode starts ends it, however far it has loaded", async () => {
+    const build = await post("/api/build", { source: await exampleSource("gpiof-red-led") });
+    for (const wait of [0, 20, 300, 1_500, 4_000]) {
+      const { body } = await post("/api/sessions", { buildId: build.body.buildId, autoRun: true });
+      await new Promise((resolve) => setTimeout(resolve, wait));
+      const asked = performance.now();
+      const stopped = await post(`/api/sessions/${body.sessionId}/control`, { action: "stop" });
+      assert.deepEqual([stopped.status, stopped.body.state], [200, "stopped"]);
+      assert.ok(performance.now() - asked < 3_000, "Stop does not wait until Renode has started");
+      assert.equal(renodes().length, 0, `Renode is gone when a Stop after ${wait} ms is answered`);
+      assert.equal((await fetch(`${base}/api/sessions/${body.sessionId}`)).status, 404);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    assert.equal(renodes().length, 0, "and none appears later");
+  });
+
+  it("Run, Stop, Run at once, and several Runs at once, leave one Renode: that of the last Run", async () => {
+    const build = await post("/api/build", { source: await exampleSource("gpiof-red-led") });
+    const run = () => post("/api/sessions", { buildId: build.body.buildId, autoRun: true });
+    const before = started.length;
+
+    const first = await run();
+    const [, second] = await Promise.all([post(`/api/sessions/${first.body.sessionId}/control`, { action: "stop" }), run()]);
+    await waitForMessage(second.body.sessionId, pf1(1));
+    assert.equal(renodes().length, 1);
+
+    // Four more, while that one runs: each replaces the one before it.
+    const runs = await Promise.all([run(), run(), run(), run()]);
+    assert.deepEqual(runs.map(({ status }) => status), [201, 201, 201, 201]);
+    const states = await Promise.all(runs.map(async ({ body }) => (await fetch(`${base}/api/sessions/${body.sessionId}`)).status));
+    assert.deepEqual(states.toSorted(), [200, 404, 404, 404], "one session is left");
+    const last = runs[states.indexOf(200)].body.sessionId;
+    await waitForMessage(last, pf1(1));
+    assert.equal(renodes().length, 1);
+
+    const stops = await Promise.all([1, 2].map(() => post(`/api/sessions/${last}/control`, { action: "stop" })));
+    assert.ok(stops.every(({ status }) => status === 200 || status === 404));
+    assert.equal(renodes().length, 0);
+    const besides = started.slice(before).filter(isRenode).map((s) => s.besides);
+    assert.ok(besides.length >= 3 && besides.every((n) => n === 0), `Renode processes at each start: ${besides}`);
+  });
+
+  it("a start that completes after Stop is closed and never runs", async (t) => {
+    let complete;
+    t.mock.method(RenodeSession, "start", () => new Promise((resolve) => { complete = resolve; }));
+    let closed = 0;
+    const late = Object.assign(new EventEmitter(), { events: [], virtualTimeNs: 0n, close: async () => { closed++; } });
+    const simulation = new ActiveSimulation("build");
+    const starting = simulation.start("main.elf");
+    const stopping = simulation.stop();
+    complete(late);
+    await Promise.all([starting, stopping]);
+    simulation.run();
+    assert.equal(simulation.state, "stopped");
+    assert.ok(closed > 0, "its Renode is closed");
+    const states = simulation.history.map((payload) => JSON.parse(payload.slice("data: ".length)).state);
+    assert.deepEqual(states, ["starting", "stopped"]);
   });
 
   it("a viewer that stops reading slows the simulation instead of filling the memory, and Stop still answers", async () => {

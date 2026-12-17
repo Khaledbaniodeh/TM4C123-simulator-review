@@ -9,6 +9,8 @@
  *   - real Renode sessions over the proxied SSE stream: PF1 output toggling,
  *     SW1 input, pause/run/reset/stop, a new run replacing the old one, and
  *     repeated clean restarts;
+ *   - Stop while Renode starts, and Run again at once: at most one Renode
+ *     process is in the container, and none after Stop;
  *   - a request sent 3 to 8 s after the previous one, the way a proxy sends it,
  *     is always answered;
  *   - the gateway's SSE heartbeat never splits a message and keeps an idle
@@ -19,8 +21,10 @@
  *   TM4C_PREVIEW_URL                default http://127.0.0.1:8787
  *   TM4C_PREVIEW_PUBLIC_DOMAIN      the RAILWAY_PUBLIC_DOMAIN given to the container (optional)
  *   TM4C_PREVIEW_SSE_HEARTBEAT_MS   the heartbeat interval given to the container (optional)
+ *   CONTAINER                       the container's name, to count its Renode processes (optional)
  */
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import http from "node:http";
 import net from "node:net";
 import { readdir, readFile } from "node:fs/promises";
@@ -319,6 +323,30 @@ for (let cycle = 1; cycle <= 5; cycle++) {
   restartMs.push(Math.round(performance.now() - t0));
 }
 ok("five consecutive compile, Run, PF1 HIGH, Stop cycles", `${restartMs.join(", ")} ms`);
+
+// Stop while Renode starts. Until then the server had no process to end, and the run went on unseen.
+const renodes = () => (process.env.CONTAINER
+  ? execFileSync("docker", ["top", process.env.CONTAINER, "-eo", "pid,args"], { encoding: "utf8" }).split("\n").filter((line) => line.includes("--disable-gui")).length
+  : null);
+const counts = [];
+const early = await startSession("gpiof-red-led");
+await sleep(1_000);
+counts.push(renodes());
+assert.equal((await control(early.sessionId, "stop")).state, "stopped");
+counts.push(renodes());
+const again = await startSession("gpiof-red-led");
+await sleep(1_000);
+await control(again.sessionId, "stop");
+const final = await startSession("gpiof-red-led");
+await waitFor(final.stream, "PF1 HIGH after Run, Stop, Run", pin("PF1", 1));
+counts.push(renodes());
+assert.equal((await control(final.sessionId, "stop")).state, "stopped");
+await waitEnded(final.stream, "stop");
+counts.push(renodes());
+if (process.env.CONTAINER) {
+  assert.deepEqual(counts, [1, 0, 1, 0]);
+}
+ok("Stop while Renode starts ends it, and Run, Stop, Run leaves one", `Renode processes: ${counts.join(", ")}`);
 
 // ---------------------------------------------------------------------------
 // 6. Heartbeat on an idle stream (CPU halted at reset, so no events)
