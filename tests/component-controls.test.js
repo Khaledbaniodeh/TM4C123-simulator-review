@@ -70,8 +70,8 @@ describe("potentiometer", () => {
     assert.equal(turning.inputs.PE3, 2.64);
     assert.equal(turning.pots.pot1.reason, "2.640 V at 80%");
     assert.equal(diagram.parts[1].attrs.position, 50);
-    assert.match(CATALOG.potentiometer.render(diagram.parts[1], { position: 80 }), /data-position="80"[^]*rotate\(81\.0 /);
-    assert.match(CATALOG.potentiometer.render(diagram.parts[1]), /data-position="50"[^]*rotate\(0\.0 /);
+    assert.match(CATALOG.potentiometer.render(diagram.parts[1], { position: 80 }), /data-position="80"[^]*rotate\(81\.0 [^]*>80%</);
+    assert.match(CATALOG.potentiometer.render(diagram.parts[1]), /data-position="50"[^]*rotate\(0\.0 [^]*>50%</);
   });
 });
 

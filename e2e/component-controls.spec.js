@@ -151,6 +151,90 @@ test("Lab 9: the pointer, the percentage and the LED follow the slider while it 
   expect(errors).toEqual([]);
 });
 
+test("a drag that ends where it began: no preview left, the ADC back at its value, and no undo step", async ({ page }) => {
+  // Lab 9's example 1 from 25 %, and the firmware itself reports on PF2 whether its ADC result is exactly that of 0.825 V.
+  const code = (await readFile(LAB9, "utf8"))
+    .replace("\t\tif (adc_value >= 2048)", "\t\tif (adc_value == 1024) GPIOF->DATA |= (1 << 2);\n\t\telse GPIOF->DATA &= ~(1 << 2);\n\t\tif (adc_value >= 2048)")
+    .replace("GPIOF->DIR |= (1 << 3);", "GPIOF->DIR |= (1 << 3) | (1 << 2);")
+    .replace("GPIOF->DEN |= (1 << 3);", "GPIOF->DEN |= (1 << 3) | (1 << 2);");
+  const diagram = JSON.parse(await readFile(new URL("../examples/adc-potentiometer/diagram.json", import.meta.url), "utf8"));
+  diagram.parts.find((part) => part.id === "pot1").attrs.position = 25;
+  const errors = await open(page, { code, diagram });
+  const sent = recordVoltages(page);
+  const redo = page.getByRole("button", { name: "Redo", exact: true });
+  const seen = [];
+  const expectBack = async (when) => {
+    await expect(page.locator("#potPercent"), when).toHaveText("25%");
+    await expect(page.locator("#potReadout"), when).toContainText("0.825 V at 25%");
+    await expect(pot(page), when).toHaveAttribute("data-position", "25");
+    expect(await storedPosition(page), when).toBe(25);
+    if (when !== "before") { // the first voltage goes in with the start of the run
+      await expect.poll(() => sent.at(-1)?.volts, when).toBe(0.825);
+    }
+    await expect(row(page, "PF2"), when).toContainText("HIGH", { timeout: 10_000 }); // adc_value == 1024
+    await expect(row(page, "PF3"), when).toContainText("LOW");
+    seen.push({ when, percent: "25%", lastVoltageSent: sent.at(-1)?.volts ?? "with the start", "adc_value == 1024": true });
+  };
+  await run(page);
+  await selectPart(page, "pot1");
+  await expectBack("before");
+  await expect(undo(page)).toBeDisabled();
+
+  // One real drag, undone: its redo is there only as long as nothing else is recorded.
+  const start = await thumb(page, 25);
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await dragTo(page, 60);
+  await page.mouse.up();
+  const kept = await storedPosition(page);
+  expect(Math.abs(kept - 60)).toBeLessThanOrEqual(2);
+  await expect(row(page, "PF2")).toContainText("LOW", { timeout: 10_000 });
+  await undo(page).click();
+  await expectBack("after undo");
+
+  // Slowly: to 80 %, back, and held there before the release.
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await dragTo(page, 80);
+  await expect(row(page, "PF3")).toContainText("HIGH", { timeout: 10_000 });
+  await expect(row(page, "PF2")).toContainText("LOW");
+  await page.screenshot({ path: "test-results/controls-drag-back-away.png" });
+  let back = 22;
+  for (await dragTo(page, back); (await page.locator("#potPercent").textContent()) !== "25%" && back < 28; back += 0.5) {
+    await dragTo(page, back + 0.5, 1);
+  }
+  await expectBack("held at the start");
+  await page.mouse.up();
+  await page.waitForTimeout(500);
+  await expectBack("released at the start");
+  await expect(undo(page)).toBeDisabled();
+  await expect(redo).toBeEnabled();
+  await page.screenshot({ path: "test-results/controls-drag-back-released.png" });
+
+  // Quickly: released while voltages of the way out are still waiting to be sent.
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await dragTo(page, 80, 3);
+  await dragTo(page, back, 1);
+  await page.mouse.up();
+  await expectBack("released at once");
+  await expect(undo(page)).toBeDisabled();
+  await expect(redo).toBeEnabled();
+
+  // The next edit shows its own position, not a preview left from the drag.
+  await redo.click();
+  await expect(page.locator("#potPercent")).toHaveText(`${kept}%`);
+  await expect(pot(page)).toHaveAttribute("data-position", String(kept));
+  await expect(row(page, "PF2")).toContainText("LOW", { timeout: 10_000 });
+  await undo(page).click();
+  await expectBack("after redo and undo");
+  await expect(undo(page)).toBeDisabled();
+  notice("drag back to the start", seen);
+  await page.click("#stopButton");
+  await expect(page.locator("#simulationStatus")).toHaveText("Stopped");
+  expect(errors).toEqual([]);
+});
+
 test("a slider that moves 60 times a second sends at most 20 voltages a second, the last one last, and the simulation keeps its speed", async ({ page }) => {
   test.setTimeout(300_000);
   const virtualSeconds = async () => {

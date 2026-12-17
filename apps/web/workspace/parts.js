@@ -191,6 +191,7 @@ const potentiometer = {
         <circle cx="${3 * G}" cy="${2.2 * G}" r="${1.6 * G}" fill="#e0e3e8" stroke="#9aa1ab" stroke-width="0.8" />
         <rect x="${2.85 * G}" y="${0.75 * G}" width="${0.3 * G}" height="${1.4 * G}" rx="1" fill="#4a5160"
               transform="rotate(${angle.toFixed(1)} ${3 * G} ${2.2 * G})" class="pot-pointer" />
+        <text x="${3 * G}" y="${-0.35 * G}" class="part-value">${Number.isFinite(position) ? position : 50}%</text>
         ${terminals}
       </g>`;
   },
