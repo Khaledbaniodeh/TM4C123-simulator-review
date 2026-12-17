@@ -1400,7 +1400,7 @@ function turnPotentiometer(id, position) {
   const part = findPart(history.diagram, id);
   state.turningPot = part && sliderPosition(part) !== position ? { id, position } : null;
   reevaluateCircuit();
-  workspace.refreshStates({ only: id });
+  workspace.refreshStates();
   renderPinTable();
   refreshPartControls?.();
 }
@@ -1966,6 +1966,12 @@ async function control(action) {
 
 async function stop() {
   const sessionId = state.session.id;
+  // A knob let go, or a temperature typed, just before: the server refuses a voltage that reaches it after the stop. What
+  // still waits is dropped; what is on its way is answered first (within a step; not waited for when the connection hangs).
+  await Promise.race([analogSender.clear(), new Promise((resolve) => setTimeout(resolve, 1_000))]);
+  if (state.session.id !== sessionId) {
+    return;
+  }
   await control("stop");
   // The session reports "stopped" on its event stream before this request is answered, which
   // enables Run: a new session may have started meanwhile. That one is not this stop's to end.
