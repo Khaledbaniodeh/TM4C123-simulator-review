@@ -62,8 +62,11 @@ the measured knob-to-LED time as the annotation *Lab 9 knob to LED*
 A potentiometer sends its voltage while its slider is dragged: one request at
 a time and at most 20 a second (`apps/web/latest-sender.js`). Voltages that
 are replaced while they wait are skipped; the one the knob stops at is always
-sent. CI reports the simulation speed with the knob still and turning as the
-annotation *knob and simulation speed* (`e2e/component-controls.spec.js`).
+sent. These voltages cost the simulator no measurable speed. Drawing the
+turning knob costs the browser processor time; where both share one small
+machine (CI: two processors, no graphics card), polling firmware runs roughly
+a third slower while the knob moves. CI reports the speeds as the annotation
+*knob and simulation speed* (`e2e/component-controls.spec.js`).
 
 ## Guidance
 

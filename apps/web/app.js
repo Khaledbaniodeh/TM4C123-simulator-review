@@ -1306,7 +1306,7 @@ function turnPotentiometer(id, position) {
   const part = findPart(history.diagram, id);
   state.turningPot = part && sliderPosition(part) !== position ? { id, position } : null;
   reevaluateCircuit();
-  workspace.refreshStates({ only: id });
+  workspace.refreshStates();
   renderPinTable();
   refreshPartControls?.();
 }

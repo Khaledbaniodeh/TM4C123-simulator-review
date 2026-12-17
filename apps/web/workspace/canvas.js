@@ -500,13 +500,12 @@ export class Workspace extends EventTarget {
   /**
    * Applies new simulator state to part bodies. Parts with an `update`
    * hook are patched in place (keeps hover, focus, and pointer capture);
-   * others re-render their body markup. `only`: one part's id, when nothing
-   * else changed (a knob being turned; the board alone is hundreds of shapes).
+   * others re-render their body markup.
    */
-  refreshStates({ only = null } = {}) {
+  refreshStates() {
     for (const group of this.#layers.parts.querySelectorAll(":scope > .part")) {
       const part = findPart(this.diagram, group.dataset.part);
-      if (!part || (only !== null && part.id !== only)) {
+      if (!part) {
         continue;
       }
       const definition = this.#catalog[part.type];

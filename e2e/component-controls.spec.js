@@ -266,7 +266,7 @@ test("a slider that moves 60 times a second sends at most 20 voltages a second, 
     const virtual = await virtualSeconds();
     const measured = await page.evaluate(async ([kind, url]) => {
       const slider = document.querySelector("#potPosition");
-      const position = () => Math.round(50 + 40 * Math.sin(performance.now() / 400));
+      const position = () => Math.round(50 + 38 * Math.sin(performance.now() / 400)); // never the 90 % of the release below
       const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
       const costs = [];
       const began = performance.now();
@@ -323,7 +323,7 @@ test("a slider that moves 60 times a second sends at most 20 voltages a second, 
     expect(turning.events, summary).toBeGreaterThan(requests); // the limit had something to do
     expect(requestsPerSecond, summary).toBeGreaterThan(2);
     expect(requestsPerSecond, summary).toBeLessThanOrEqual(20.5);
-    const usual = (still.speed + stillAgain.speed) / 2;
+    const usual = Math.min(still.speed, stillAgain.speed); // the same still knob varies by up to 1.7 times on a CI machine
     expect(turning.speed, summary).toBeGreaterThan(usual * 0.5);
     expect(voltagesOnly.speed, summary).toBeGreaterThan(usual * 0.5);
     await page.click("#stopButton");
@@ -331,6 +331,36 @@ test("a slider that moves 60 times a second sends at most 20 voltages a second, 
     expect(errors).toEqual([]);
   }
   notice("knob and simulation speed (x real time)", result);
+});
+
+test("20 quick turns: the voltage the knob stops at always reaches the firmware", async ({ page }) => {
+  const errors = await open(page);
+  const sent = recordVoltages(page);
+  await run(page);
+  await selectPart(page, "pot1");
+  for (let turn = 0; turn < 20; turn++) {
+    const final = turn % 2 ? 90 : 10; // example M: red LED above 2/3, green LED below 1/3
+    await page.evaluate(async ([final, gap]) => {
+      const slider = document.querySelector("#potPosition");
+      const move = (position) => {
+        slider.value = String(position);
+        slider.dispatchEvent(new Event("input", { bubbles: true }));
+      };
+      for (const position of [35, 70, 45, 60, 25, 80, 50, 65]) {
+        move(position);
+        await new Promise((resolve) => setTimeout(resolve, gap));
+      }
+      move(final);
+      slider.dispatchEvent(new Event("change", { bubbles: true }));
+    }, [final, turn % 5 * 9]);
+    const [on, off] = final === 90 ? ["PF1", "PF3"] : ["PF3", "PF1"];
+    await expect.poll(() => sent.at(-1)?.volts, `turn ${turn}`).toBe(+(final * 0.033).toFixed(3));
+    await expect(row(page, on), `turn ${turn}`).toContainText("HIGH", { timeout: 10_000 });
+    await expect(row(page, off), `turn ${turn}`).toContainText("LOW", { timeout: 10_000 });
+  }
+  expect(sent.length).toBeLessThan(20 * 9); // voltages that were replaced while they waited are not sent
+  notice("20 quick turns", { sliderEvents: 20 * 9, requests: sent.length, lastVoltageArrived: 20 });
+  expect(errors).toEqual([]);
 });
 
 test("a knob turned while the connection is lost: the firmware gets the last voltage after the reconnect", async ({ page }) => {
