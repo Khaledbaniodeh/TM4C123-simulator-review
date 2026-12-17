@@ -18,6 +18,7 @@ import { CATALOG, LIBRARY, LIBRARY_CATEGORIES } from "./workspace/parts.js";
 import { Workspace } from "./workspace/canvas.js";
 import { History, WIRE_COLORS, commands, createDiagram, findPart, parseDiagram, serializeDiagram, splitEndpoint } from "./workspace/diagram.js";
 import { evaluateCircuit } from "./workspace/netlist.js";
+import { checkLed } from "./workspace/check-led.js";
 import { LcdSimulation, bindLcd } from "./workspace/lcd.js";
 import { describeAnalogInput, evaluateAnalog } from "./workspace/analog.js";
 import { DraftStore, browserStorage, compareWork } from "./draft-store.js";
@@ -96,6 +97,7 @@ const elements = {
   elfInfo: $("#elfInfo"),
   capabilityList: $("#capabilityList"),
   selectionPanel: $("#selectionPanel"),
+  wiringCheck: $("#wiringCheck"),
   zoomInButton: $("#zoomInButton"),
   zoomOutButton: $("#zoomOutButton"),
   fitButton: $("#fitButton"),
@@ -169,6 +171,8 @@ const state = {
   pressed: new Set(),
   /** Last evaluation of the wired circuit. */
   circuit: { leds: {}, boardInputs: {}, errors: [] },
+  /** "Check wiring" of an LED: { id, shown } (the last result, serialized), or null. */
+  wiringCheck: null,
   /** External drives currently applied to the simulator, by GPIO name. */
   appliedDrives: new Map(),
   /** HD44780 simulations for the LCD1602 parts, by part id (live sessions only). */
@@ -771,6 +775,7 @@ workspace.addEventListener("change", (event) => {
   saveCircuitDraft();
   syncLcds();
   reevaluateCircuit();
+  updateWiringCheck();
   renderToolbar();
   renderPinTable();
   updateCanvasHint();
@@ -997,6 +1002,7 @@ function loadDiagramText(text, origin) {
     return false;
   }
   history.reset(diagram);
+  stopWiringCheck();
   // A replaced circuit starts a new context: only importDiagramFile marks it as a loaded file again.
   state.importedCircuit = null;
   workspace.select(null);
@@ -1102,6 +1108,7 @@ function render() {
 
   workspace.refreshStates();
   renderPinTable();
+  updateWiringCheck();
   updateEditorStatus();
 }
 
@@ -1135,6 +1142,81 @@ function refreshSelectionLive() {
   if (selection?.kind === "component" && live) {
     live.textContent = componentLiveText(selection.id);
   }
+}
+
+// ---------------------------------------------------------------------------
+// Check wiring (an LED)
+// ---------------------------------------------------------------------------
+
+/** Whether the pin states are the running simulation's; if not, why, and what to do about it. */
+function liveReading() {
+  const { session, busy } = state;
+  const wait = "Wait until the status shows Running; this check updates by itself.";
+  if (session.reconnecting) {
+    return { ok: false, reason: "the connection to the simulation is lost, and the page is reconnecting", next: "Wait for the reconnect; this check updates by itself." };
+  }
+  if (busy === "compiling") {
+    return { ok: false, reason: "your code is being compiled", next: wait };
+  }
+  if (busy === "starting" || session.state === "starting") {
+    return { ok: false, reason: "the simulation is starting", next: wait };
+  }
+  if (simulationLive()) {
+    return { ok: true, halted: session.state === "paused" };
+  }
+  return {
+    ok: false,
+    reason: { stopped: "the simulation is stopped", error: "the simulation ended with an error" }[session.state] ?? "the simulation is not running",
+    next: "Press Run. This check then shows what your code does with the pin.",
+  };
+}
+
+function startWiringCheck(id) {
+  state.wiringCheck = { id, shown: null };
+  updateWiringCheck();
+  elements.wiringCheck.scrollIntoView({ block: "nearest" });
+}
+
+function stopWiringCheck() {
+  state.wiringCheck = null;
+  elements.wiringCheck.hidden = true;
+  workspace.showMarks(null);
+}
+
+/** Checks again after every change of the circuit, the pins, or the session; the page changes only when the answer does. */
+function updateWiringCheck() {
+  const check = state.wiringCheck;
+  if (!check) {
+    return;
+  }
+  if (!findPart(history.diagram, check.id)) {
+    stopWiringCheck();
+    return;
+  }
+  const result = checkLed(history.diagram, CATALOG, check.id, {
+    circuit: state.circuit,
+    pinStates: livePinStates(),
+    live: liveReading(),
+    pressed: state.pressed,
+    pinPosition: (at) => workspace.pinPosition(at),
+  });
+  const shown = JSON.stringify(result);
+  if (shown === check.shown) {
+    return;
+  }
+  check.shown = shown;
+  const panel = elements.wiringCheck;
+  if (!panel.firstChild) {
+    panel.innerHTML = `<header><strong class="check-title"></strong><button type="button" aria-label="Hide the wiring check">Hide</button></header>
+      <div role="status"><p class="check-detail"></p><p class="check-next"></p></div>`;
+    panel.querySelector("button").addEventListener("click", stopWiringCheck);
+  }
+  panel.hidden = false;
+  panel.dataset.status = result.status;
+  panel.querySelector(".check-title").textContent = result.title;
+  panel.querySelector(".check-detail").textContent = result.detail;
+  panel.querySelector(".check-next").textContent = `Next: ${result.next}`;
+  workspace.showMarks(result);
 }
 
 function renderSelectionPanel() {
@@ -1236,6 +1318,14 @@ function renderSelectionPanel() {
 
   if (definition.kind === "led") {
     panel.append(attrSelect(part, "color", ["red", "green", "blue", "yellow", "white", "orange"]));
+    const check = document.createElement("button");
+    check.type = "button";
+    check.id = "checkWiringButton";
+    check.className = "check-button";
+    check.textContent = "Check wiring";
+    check.title = `Find out why ${part.id} is off, and what to do next`;
+    check.addEventListener("click", () => startWiringCheck(part.id));
+    panel.append(check);
     const led = state.circuit.leds[part.id];
     if (led?.warning) {
       const warning = document.createElement("p");

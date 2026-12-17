@@ -94,6 +94,7 @@ export class Workspace extends EventTarget {
   #showGrid = true;
   #snapToGrid = true;
   #pressedParts = new Set();
+  #marks = null; // { pins, wires, guide } highlighted by showMarks(), or null
   #initialFitDone = false;
 
   /**
@@ -123,6 +124,7 @@ export class Workspace extends EventTarget {
       grid: element("rect", { class: "grid", x: -1e5, y: -1e5, width: 2e5, height: 2e5, fill: "url(#grid-major)" }, svg),
       parts: element("g", { class: "layer-parts" }, svg),
       wires: element("g", { class: "layer-wires" }, svg),
+      marks: element("g", { class: "layer-marks" }, svg),
       // Pin anchors sit above wires so a connected pin stays hoverable and wireable.
       anchors: element("g", { class: "layer-anchors" }, svg),
       overlay: element("g", { class: "layer-overlay" }, svg),
@@ -421,6 +423,16 @@ export class Workspace extends EventTarget {
     return pin ? partToWorld(pin, part, definition.size) : null;
   }
 
+  /**
+   * Highlights pins and wires for an explanation, until the next call; null
+   * removes them. `pins`: { at: endpoint, label, tone }, `wires`: connection
+   * indices, `guide`: [from, to] endpoints of a wire still to be drawn.
+   */
+  showMarks(marks) {
+    this.#marks = marks;
+    this.#renderMarks();
+  }
+
   fit() {
     let bounds = unionBounds(this.diagram.parts.map((part) => partBounds(part, this.#catalog[part.type].size)));
     // A bare board is framed with a workbench to its right (1.6 in), so the first parts added land
@@ -608,6 +620,42 @@ export class Workspace extends EventTarget {
         element("circle", { class: "wire-end", cx: point.x, cy: point.y, r: GRID * 0.22, fill: WIRE_HEX[connection[2]] ?? WIRE_HEX.green }, group);
       }
     });
+    this.#renderMarks();
+  }
+
+  #renderMarks() {
+    const layer = this.#layers.marks;
+    layer.replaceChildren();
+    if (!this.#marks) {
+      return;
+    }
+    const { pins, wires, guide } = this.#marks;
+    const tone = pins.some((pin) => pin.tone === "ok") ? "ok" : "path";
+    for (const index of wires) {
+      const points = this.diagram.connections[index] && this.#wirePoints(this.diagram.connections[index]);
+      if (points) {
+        element("path", { class: "mark-wire", "data-tone": tone, "data-wire": index, d: pathData(points) }, layer);
+      }
+    }
+    const ends = guide?.map((at) => this.pinPosition(at));
+    if (ends?.every(Boolean)) {
+      element("path", { class: "mark-guide", d: pathData(ends) }, layer);
+    }
+    for (const { at, label, tone: pinTone } of pins) {
+      const point = this.pinPosition(at);
+      if (point) {
+        element("circle", { class: "mark-pin", "data-tone": pinTone, "data-at": at, cx: point.x, cy: point.y, r: GRID * 0.62 }, layer);
+        if (label) {
+          // Below a part's pin; beside a header pin, on the side where the board ends, so its neighbours stay readable.
+          const board = this.#isBoard(splitEndpoint(at).partId) && findPart(this.diagram, splitEndpoint(at).partId);
+          const left = board && point.x < board.left + this.#catalog[board.type].size.width / 2;
+          const place = board
+            ? { x: point.x + GRID * (left ? -0.9 : 0.9), y: point.y + GRID * 0.35, "text-anchor": left ? "end" : "start" }
+            : { x: point.x, y: point.y + GRID * 1.6, "text-anchor": "middle" };
+          element("text", { class: "mark-label", "data-tone": pinTone, ...place }, layer).textContent = label;
+        }
+      }
+    }
   }
 
   #renderSelection() {
