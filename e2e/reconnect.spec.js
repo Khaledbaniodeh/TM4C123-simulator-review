@@ -135,6 +135,7 @@ test("a run that ended during the drop says so, and Run starts a new one", async
   await expect(page.locator("#consoleOutput")).toContainText("Press Run to start again.");
   await page.screenshot({ path: "test-results/reconnect-ended.png" });
   await expect(page.locator("#redLed")).not.toHaveClass(/active/);
+  await expect(page.locator("#virtualTime")).toHaveText(/^[\d.]+ (µs|ms|s)$/); // no speed of a run that is over
 
   await run(page);
   await expect(page.locator("#redLed")).toHaveClass(/active/, { timeout: 120_000 });
