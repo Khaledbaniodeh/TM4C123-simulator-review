@@ -8,8 +8,9 @@
  *     and when the log is full it drops the oldest message that is not an
  *     error (an error only when nothing else is left).
  *   - An identical message right after itself is counted (×N), not repeated.
- *   - The compact view folds consecutive GPIO pin changes into one row; the
- *     detailed view shows every change.
+ *   - The compact view folds consecutive GPIO pin changes into one row, and
+ *     the voltages of a knob being turned likewise; the detailed view shows
+ *     every change.
  */
 
 export const LEVELS = Object.freeze(["error", "warning", "success", "info"]);
@@ -102,7 +103,7 @@ function pinList(entries, max = 6) {
  * The rows a view shows: { rows, hidden, truncated }. A row is
  * { key, level, category, message, time, count, grouped, details, entries }:
  * `key` stays the same while the row grows, `count` is the repeats of one
- * message or, for a `grouped` row, the GPIO changes folded into it. `hidden` counts messages the filter
+ * message or, for a `grouped` row, the changes folded into it. `hidden` counts messages the filter
  * hides (never errors); `truncated` the rows beyond `limit` left out at the
  * top (the newest rows are kept).
  */
@@ -117,7 +118,8 @@ export function consoleRows(entries, filter = DEFAULT_FILTER, limit = 500) {
       continue;
     }
     const last = rows.at(-1);
-    if (filter.view === "compact" && entry.category === "gpio" && entry.level !== "error" && last?.category === "gpio" && last.level !== "error") {
+    const foldable = entry.category === "gpio" ? last?.category === "gpio" : entry.category === "input" && entry.key !== null && last?.category === "input" && last.entries[0].key === entry.key;
+    if (filter.view === "compact" && foldable && entry.level !== "error" && last.level !== "error") {
       last.entries.push(entry);
       last.grouped = true;
       last.count += entry.count;
@@ -128,7 +130,9 @@ export function consoleRows(entries, filter = DEFAULT_FILTER, limit = 500) {
   }
   // Once per folded row, not per change: a row can hold thousands of them.
   for (const row of rows.filter((candidate) => candidate.grouped)) {
-    row.message = `GPIO: ${row.count} pin changes (${pinList(row.entries)}); latest ${row.entries.at(-1).message}`;
+    row.message = row.category === "gpio"
+      ? `GPIO: ${row.count} pin changes (${pinList(row.entries)}); latest ${row.entries.at(-1).message}`
+      : `${row.entries[0].key}: ${row.count} changes; latest ${row.entries.at(-1).message}`;
   }
   const truncated = Math.max(0, rows.length - limit);
   return { rows: truncated ? rows.slice(truncated) : rows, hidden, truncated };
