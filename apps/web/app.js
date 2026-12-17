@@ -1124,26 +1124,6 @@ function renderToolbar() {
   elements.deleteButton.disabled = !(editable || selection?.kind === "wire" || group);
 }
 
-function componentLiveText(id) {
-  const livePins = COMPONENT_PINS[id] ?? [];
-  return simulationLive()
-    ? livePins.map((gpio) => `${gpio}: ${describePin(state.board, gpio).label}`).join(" · ")
-    : `Pins ${livePins.join(", ")} — run the simulation to see live values`;
-}
-
-/**
- * Updates only the live pin values of a selected board component. The panel
- * is not rebuilt, so its inputs (e.g. the die temperature) keep their value
- * and focus while simulator events stream in.
- */
-function refreshSelectionLive() {
-  const selection = workspace.selection;
-  const live = elements.selectionPanel.querySelector(".component-live");
-  if (selection?.kind === "component" && live) {
-    live.textContent = componentLiveText(selection.id);
-  }
-}
-
 // ---------------------------------------------------------------------------
 // Check wiring (an LED)
 // ---------------------------------------------------------------------------
@@ -1217,6 +1197,30 @@ function updateWiringCheck() {
   panel.querySelector(".check-detail").textContent = result.detail;
   panel.querySelector(".check-next").textContent = `Next: ${result.next}`;
   workspace.showMarks(result);
+}
+
+// ---------------------------------------------------------------------------
+// Selection panel
+// ---------------------------------------------------------------------------
+
+function componentLiveText(id) {
+  const livePins = COMPONENT_PINS[id] ?? [];
+  return simulationLive()
+    ? livePins.map((gpio) => `${gpio}: ${describePin(state.board, gpio).label}`).join(" · ")
+    : `Pins ${livePins.join(", ")} — run the simulation to see live values`;
+}
+
+/**
+ * Updates only the live pin values of a selected board component. The panel
+ * is not rebuilt, so its inputs (e.g. the die temperature) keep their value
+ * and focus while simulator events stream in.
+ */
+function refreshSelectionLive() {
+  const selection = workspace.selection;
+  const live = elements.selectionPanel.querySelector(".component-live");
+  if (selection?.kind === "component" && live) {
+    live.textContent = componentLiveText(selection.id);
+  }
 }
 
 function renderSelectionPanel() {
