@@ -9,6 +9,7 @@
  *   - real Renode sessions over the proxied SSE stream: PF1 output toggling,
  *     SW1 input, pause/run/reset/stop, a new run replacing the old one, and
  *     repeated clean restarts;
+ *   - a connection that was idle for 3 to 8 s still answers the next request;
  *   - the gateway's SSE heartbeat never splits a message and keeps an idle
  *     (paused) stream usable.
  *
@@ -20,6 +21,7 @@
  */
 import assert from "node:assert/strict";
 import http from "node:http";
+import net from "node:net";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -334,5 +336,46 @@ if (heartbeatMs) {
   await waitEnded(idle.stream, "idle stop");
   ok("an idle stream gets SSE comments, stays open and still delivers events", `${idle.stream.comments} comments`);
 }
+
+// ---------------------------------------------------------------------------
+// 7. Idle connections: a hosting proxy keeps its connections to the gateway and reuses them
+// ---------------------------------------------------------------------------
+/** One connection, kept open the way a proxy does. ask() resolves to the status, or to "closed". */
+function keptConnection() {
+  const socket = net.connect(Number(base.port), base.hostname);
+  let received = "";
+  let answer = null;
+  const closed = new Promise((resolve) => socket.on("error", () => {}).on("close", () => resolve("closed")));
+  socket.setEncoding("latin1").on("data", (text) => {
+    received += text;
+    const head = received.indexOf("\r\n\r\n");
+    const length = Number(/^content-length: (\d+)/im.exec(received.slice(0, head))?.[1]);
+    if (head !== -1 && received.length >= head + 4 + length) {
+      answer(Number(received.slice(9, 12)));
+      received = "";
+    }
+  });
+  return {
+    ask() { // a Stop for a run that does not exist: the simulator itself answers 404
+      const body = '{"action":"stop"}';
+      const answered = new Promise((resolve) => { answer = resolve; });
+      socket.write(`POST /api/sessions/none/control HTTP/1.1\r\nHost: ${base.host}\r\nAuthorization: ${AUTH}\r\n`
+        + `Content-Type: application/json\r\nContent-Length: ${body.length}\r\n\r\n${body}`);
+      return Promise.race([answered, closed]);
+    },
+    close: () => socket.destroy(),
+  };
+}
+const idleMs = Array.from({ length: 64 }, (_, index) => 3_000 + index * 80);
+const answers = await Promise.all(idleMs.map(async (ms) => {
+  const connection = keptConnection();
+  const first = await connection.ask();
+  await sleep(ms);
+  const second = await connection.ask();
+  connection.close();
+  return { ms, first, second };
+}));
+assert.deepEqual(answers.filter(({ first, second }) => first !== 404 || second !== 404), []);
+ok("a connection idle for 3 to 8 s answers the next request", `${answers.length} connections, 80 ms apart`);
 
 console.log(`PASS: ${results.length} preview checks (real GCC, real Renode, proxied SSE)`);
