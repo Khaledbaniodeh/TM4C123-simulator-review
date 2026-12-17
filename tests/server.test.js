@@ -145,7 +145,7 @@ describe("orchestrator API", { timeout: 300_000 }, () => {
   });
 
   it("a page whose connection broke follows the same run from where it stopped", async () => {
-    const build = await post("/api/build", { source: await exampleSource("systick-blink") });
+    const build = await post("/api/build", { source: await exampleSource("gpiof-blink") });
     assert.equal(build.body.ok, true, build.body.log);
     const { body } = await post("/api/sessions", { buildId: build.body.buildId, autoRun: true });
     const session = `/api/sessions/${body.sessionId}`;
