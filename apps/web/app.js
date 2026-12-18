@@ -27,6 +27,7 @@ import { checkFiles, fileNames, projectKey } from "./project-files.js";
 import { describeLocation, groupDiagnostics, isNavigable, lineMarks, nextProblem, problemRange, summarize } from "./diagnostics.js";
 import { CATEGORIES, ConsoleLog, DEFAULT_FILTER, consoleRows } from "./console-log.js";
 import { createShell, isTyping } from "./layout.js";
+import { groupByLab, startingExample } from "./example-list.js";
 import { highlightHtml } from "./c-highlight.js";
 
 const CAPABILITIES = [
@@ -2215,7 +2216,7 @@ function loadExample(id) {
  */
 function restoreWork() {
   const draft = restored.source;
-  const example = state.examples.find((e) => e.id === draft?.exampleId) ?? state.examples[0];
+  const example = startingExample(state.examples, draft?.exampleId);
   if (!example) {
     return;
   }
@@ -2281,12 +2282,18 @@ async function initialize() {
     elements.toolchainInfo.title = toolchain.gcc ? `${toolchain.gcc}; Renode ${toolchain.renodePinned}` : "";
     const { examples } = await api("/api/examples");
     state.examples = examples;
+    // One group per lab; the lab's own examples first.
     elements.exampleSelect.replaceChildren(
-      ...examples.map((example) => {
-        const option = document.createElement("option");
-        option.value = example.id;
-        option.textContent = example.title;
-        return option;
+      ...groupByLab(examples).map((lab) => {
+        const group = document.createElement("optgroup");
+        group.label = lab.label;
+        group.append(...lab.examples.map((example) => {
+          const option = document.createElement("option");
+          option.value = example.id;
+          option.textContent = example.title;
+          return option;
+        }));
+        return group;
       }),
     );
     restoreWork();

@@ -1,8 +1,9 @@
 {
   "id": "lab5-blink",
-  "title": "P — Lab 5 example 1: blink the red LED (assembly)",
+  "title": "Example 1: Blink the red LED (assembly, adapted for GCC)",
   "summary": "ENCS4110 Experiment 5 example 1. Keil's assembler (AREA, EXPORT, PROC, EQU) cannot run here, so only the directives were changed to GNU ones; the instructions are the lab's.",
   "experiment": 5,
+  "labExample": 1,
   "expected": "the red LED turns on and off about every 60 ms of simulated time (1,000,000 passes of about 3 clocks at 50 MHz)",
   "inputs": [],
   "files": [

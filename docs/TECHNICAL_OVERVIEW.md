@@ -152,11 +152,11 @@ Prerequisites: `npm run setup:tools && npm ci && npm start`, then open
 <http://127.0.0.1:5123/>.
 
 1. **Real toolchain.** Point at the notice bar, which shows the GCC and
-   Renode versions reported by the server. Select **A — Red LED on**, click
+   Renode versions reported by the server. Select **Extra: Red LED on (C)** under Lab 5, click
    **Run**. The console shows the build (ELF size, entry address), then
    `SYSCTL: GPIOF clock enabled`, `PF1 → LOW (GPIO output)`,
    `PF1 → HIGH (GPIO output)`. The red LED lights.
-2. **Not a mirror of source text.** Select **B — Red LED off** (same
+2. **Not a mirror of source text.** Select **Extra: Red LED off (C)** (same
    configuration, DATA low) and Run. PF1 is a LOW output and the LED stays
    off.
 3. **Failure modes.** In example A, delete the `SYSCTL_RCGCGPIO_R |= …`
@@ -170,7 +170,7 @@ Prerequisites: `npm run setup:tools && npm ci && npm start`, then open
    tab lists GCC's diagnostics with line numbers; nothing executes.
 5. **Reset.** Pause, then **Reset MCU**. PF1 goes to FLOATING and the LED
    turns off. Resume, and the firmware runs again from the vector table.
-6. **Input and interrupts.** Select **E — SW1/SW2 interrupts**, Run, then
+6. **Input and interrupts.** Select **Extra: SW1 and SW2 toggle red and green (interrupts)** under Lab 6, Run, then
    click SW1 and SW2. Each press toggles red/green from `GPIOF_Handler`. The
    Events tab shows `interrupt-line-changed` asserted, then cleared by ICR.
 7. **Honesty.** Show the Capabilities list (tested vs not modeled) and the

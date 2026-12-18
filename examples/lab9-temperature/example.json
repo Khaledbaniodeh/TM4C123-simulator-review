@@ -1,0 +1,9 @@
+{
+  "id": "lab9-temperature",
+  "title": "Example 2: Internal temperature sensor (runs, no visible output yet)",
+  "summary": "ENCS4110 Experiment 9 example 2, the lab's code unchanged: ADC0 sequencer 3 samples the internal temperature sensor continuously, and ADC0SS3_Handler converts each result to degrees Celsius in the variable temp. The lab reads temp in Keil's debugger; this simulator cannot show variables yet, so nothing on the board changes. Code © 2026 Mohammad Abu-Shelbaia, MIT license.",
+  "experiment": 9,
+  "labExample": 2,
+  "expected": "The program runs and ADC0's interrupt converts samples, but no LED or display shows the temperature: the result stays in the variable temp",
+  "inputs": []
+}

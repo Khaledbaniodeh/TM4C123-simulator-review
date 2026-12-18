@@ -109,17 +109,22 @@ function isSameOrigin(request, port) {
   return origin === undefined || allowedHosts.has(origin.replace(/^https?:\/\//, ""));
 }
 
-async function loadExamples() {
+/** The examples in examples/, as GET /api/examples sends them. */
+export async function loadExamples() {
   const entries = await readdir(EXAMPLES_DIR, { withFileTypes: true });
   const examples = [];
   for (const entry of entries.filter((e) => e.isDirectory()).sort((a, b) => a.name.localeCompare(b.name))) {
     try {
       const meta = JSON.parse(await readFile(path.join(EXAMPLES_DIR, entry.name, "example.json"), "utf8"));
       // Most examples are one main.c; example.json lists the files of the others ("files"), in tab order.
-      const { files: names = ["main.c"], ...about } = meta;
+      // "circuit" names another example whose circuit this one uses as it is.
+      const { files: names = ["main.c"], circuit = entry.name, ...about } = meta;
+      if (!/^[a-z0-9-]+$/.test(circuit)) {
+        throw new Error(`${entry.name}: "circuit" must name an example folder`);
+      }
       const files = await Promise.all(names.map(async (name) => ({ name, text: (await readFile(path.join(EXAMPLES_DIR, entry.name, name), "utf8")).replace(/\r\n/g, "\n") })));
       // Optional circuit for the workspace; parsed and validated in the browser.
-      const diagram = await readFile(path.join(EXAMPLES_DIR, entry.name, "diagram.json"), "utf8").catch(() => null);
+      const diagram = await readFile(path.join(EXAMPLES_DIR, circuit, "diagram.json"), "utf8").catch(() => null);
       examples.push({ ...about, files, diagram });
     } catch {
       // Directories without a manifest are not offered in the UI.

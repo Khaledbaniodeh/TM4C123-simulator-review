@@ -1,0 +1,10 @@
+{
+  "id": "lab9-potentiometer",
+  "title": "Example 1: Potentiometer on PE3 (AIN0), polling",
+  "summary": "ENCS4110 Experiment 9 example 1, the lab's code unchanged: ADC0 sequencer 3 converts AIN0 (PE3) on a software trigger in a loop, and the green LED (PF3) is on above half scale. The potentiometer comes wired to PE3, 3.3 V and GND. Code © 2026 Mohammad Abu-Shelbaia, MIT license.",
+  "experiment": 9,
+  "labExample": 1,
+  "circuit": "adc-potentiometer",
+  "expected": "Select pot1 and move its Position slider: the green LED is on at half scale and above (result 2048 or more, about 1.65 V) and off below",
+  "inputs": []
+}

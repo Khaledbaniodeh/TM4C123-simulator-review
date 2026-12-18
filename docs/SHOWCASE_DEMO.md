@@ -22,7 +22,7 @@ the previous work.
 
 ## 2. Real C, real compiler (1 min)
 
-- Example **A — Red LED on (PF1)** is plain C with register defines.
+- Example **Extra: Red LED on (C)** (Lab 5, example A) is plain C with register defines.
 - Click **Compile** (Ctrl+B). The badge next to `main.c` turns **Built**;
   **Firmware image** in the inspector shows the ELF (entry point,
   `.isr_vector`, `.text`, `.data`, `.bss`), and the output line at the
