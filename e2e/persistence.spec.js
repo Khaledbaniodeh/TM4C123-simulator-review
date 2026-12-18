@@ -141,7 +141,7 @@ test("switching examples with edits asks first; Cancel changes nothing", async (
   });
   await page.selectOption("#exampleSelect", "lcd1602-hello");
   expect(messages).toHaveLength(1);
-  expect(messages[0]).toContain('Load example "L');
+  expect(messages[0]).toContain('Load example "Extra: Greeting, custom heart and counter"');
   expect(messages[0]).toContain("your edited main.c and circuit");
   await expect(page.locator("#exampleSelect")).toHaveValue("external-led-button");
   expect(await source(page)).toBe(code);

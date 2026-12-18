@@ -1,8 +1,9 @@
 {
   "id": "lab8-lcd",
-  "title": "O — Lab 8: LCD driver in three files (main.c, lcd.c, lcd.h)",
+  "title": "Example: Basic LCD driver (main.c, lcd.c, lcd.h)",
   "summary": "The ENCS4110 Experiment 8 files, unchanged: main.c uses the LCD driver in lcd.c through lcd.h. Code © 2026 Mohammad Abu-Shelbaia, MIT license.",
   "experiment": 8,
+  "labExample": 1,
   "expected": "LCD line 1 shows \"ENCS4110 Lab\"",
   "inputs": [],
   "files": [

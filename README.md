@@ -171,9 +171,12 @@ Server 2022 and 2025 share their Windows PowerShell 5.1 and built-in `tar.exe`.
 ## Try it in 5 minutes
 
 The examples below come with the app; pick them from the **Example** list in the top bar.
+The list is grouped by ENCS4110 lab, Labs 5 to 9: each lab's own examples come first, in the
+lab page's order, then the simulator's extras. Picking one loads all of its files and its
+circuit, so the next step is **Run**.
 The first **Run** compiles `main.c` and starts Renode, which takes a few seconds.
 
-**1. Example A: red LED on (PF1).** It is loaded when the app opens.
+**1. Lab 5, Extra: Red LED on (C)** (example A, PF1). It is loaded when the app opens.
 
 - **Do:** press **Run**.
 - **Expect:**
@@ -184,7 +187,7 @@ The first **Run** compiles `main.c` and starts Renode, which takes a few seconds
     **Pins** lists PF1 HIGH, driven by GPIO output.
 - **Then:** press **Stop**.
 
-**2. Example F: external LED + button (PA7/PA6).** It loads a wired circuit: an LED and a
+**2. Lab 6, Extra: External LED and button on PA7 and PA6** (example F). It loads a wired circuit: an LED and a
 220 Ω resistor on PA7 (J1 pin 10), and a pushbutton from PA6 (J1 pin 9) to GND.
 
 - **Do:** press **Run**, then press and hold the pushbutton on the canvas.
@@ -193,7 +196,7 @@ The first **Run** compiles `main.c` and starts Renode, which takes a few seconds
   - Release the button and the firmware turns the LED off.
 - **Then:** press **Stop**.
 
-**3. Example M: potentiometer on AIN0 (ADC0 SS3).** A potentiometer wiper is wired to
+**3. Lab 9, Extra: Potentiometer picks the LED colour** (example M, AIN0, ADC0 SS3). A potentiometer wiper is wired to
 PE3/AIN0.
 
 - **Do:** press **Run**, then click the potentiometer. The Inspector opens on it with a
