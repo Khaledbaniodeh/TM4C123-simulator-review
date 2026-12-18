@@ -1,0 +1,9 @@
+{
+  "id": "lab7-systick",
+  "title": "Example 1: SysTick toggles the green LED every 100 ms",
+  "summary": "ENCS4110 Experiment 7 example 1, the lab's code unchanged: SysTick reloads every 5,000,000 clocks (100 ms at the 50 MHz that SystemInit sets up) and its handler toggles the green LED (PF3) and counts milliseconds. Code © 2026 Mohammad Abu-Shelbaia, MIT license.",
+  "experiment": 7,
+  "labExample": 1,
+  "expected": "The green LED toggles every 100 ms of simulated time",
+  "inputs": []
+}

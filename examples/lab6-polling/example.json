@@ -1,0 +1,11 @@
+{
+  "id": "lab6-polling",
+  "title": "Example 1: SW1 lights the red LED (polling)",
+  "summary": "ENCS4110 Experiment 6 example 1, the lab's code unchanged: main() reads SW1 (PF4, with the pull-up, so pressed reads 0) in a loop and drives the red LED (PF1). Code © 2026 Mohammad Abu-Shelbaia, MIT license.",
+  "experiment": 6,
+  "labExample": 1,
+  "expected": "Hold SW1: the red LED is on; release it: off",
+  "inputs": [
+    "SW1"
+  ]
+}

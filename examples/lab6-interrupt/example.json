@@ -1,0 +1,12 @@
+{
+  "id": "lab6-interrupt",
+  "title": "Example 2: SW1 turns the green LED on, SW2 off (interrupts)",
+  "summary": "ENCS4110 Experiment 6 example 2, the lab's code unchanged: falling-edge interrupts on SW1 (PF4) and SW2 (PF0, unlocked first); GPIOF_Handler turns the green LED (PF3) on for SW1 and off for SW2. Code © 2026 Mohammad Abu-Shelbaia, MIT license.",
+  "experiment": 6,
+  "labExample": 2,
+  "expected": "Press SW1: the green LED turns on; press SW2: it turns off",
+  "inputs": [
+    "SW1",
+    "SW2"
+  ]
+}
